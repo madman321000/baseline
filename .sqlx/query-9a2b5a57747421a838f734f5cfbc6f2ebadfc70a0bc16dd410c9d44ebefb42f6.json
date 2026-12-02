@@ -1,0 +1,122 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT date_local, source, score, hrv_ms, rhr, spo2, skin_temp_c, sleep_s, sleep_perf FROM recovery\n             WHERE date_local BETWEEN ? AND ? ORDER BY date_local, source",
+  "describe": {
+    "columns": [
+      {
+        "name": "date_local",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "recovery",
+            "name": "date_local"
+          }
+        }
+      },
+      {
+        "name": "source",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "recovery",
+            "name": "source"
+          }
+        }
+      },
+      {
+        "name": "score",
+        "ordinal": 2,
+        "type_info": "Float",
+        "origin": {
+          "Table": {
+            "table": "recovery",
+            "name": "score"
+          }
+        }
+      },
+      {
+        "name": "hrv_ms",
+        "ordinal": 3,
+        "type_info": "Float",
+        "origin": {
+          "Table": {
+            "table": "recovery",
+            "name": "hrv_ms"
+          }
+        }
+      },
+      {
+        "name": "rhr",
+        "ordinal": 4,
+        "type_info": "Float",
+        "origin": {
+          "Table": {
+            "table": "recovery",
+            "name": "rhr"
+          }
+        }
+      },
+      {
+        "name": "spo2",
+        "ordinal": 5,
+        "type_info": "Float",
+        "origin": {
+          "Table": {
+            "table": "recovery",
+            "name": "spo2"
+          }
+        }
+      },
+      {
+        "name": "skin_temp_c",
+        "ordinal": 6,
+        "type_info": "Float",
+        "origin": {
+          "Table": {
+            "table": "recovery",
+            "name": "skin_temp_c"
+          }
+        }
+      },
+      {
+        "name": "sleep_s",
+        "ordinal": 7,
+        "type_info": "Float",
+        "origin": {
+          "Table": {
+            "table": "recovery",
+            "name": "sleep_s"
+          }
+        }
+      },
+      {
+        "name": "sleep_perf",
+        "ordinal": 8,
+        "type_info": "Float",
+        "origin": {
+          "Table": {
+            "table": "recovery",
+            "name": "sleep_perf"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "9a2b5a57747421a838f734f5cfbc6f2ebadfc70a0bc16dd410c9d44ebefb42f6"
+}

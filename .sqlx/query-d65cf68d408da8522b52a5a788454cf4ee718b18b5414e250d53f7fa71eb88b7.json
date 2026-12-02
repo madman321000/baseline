@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE raw_activity SET hr_detail = MAX(hr_detail, ?) WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "d65cf68d408da8522b52a5a788454cf4ee718b18b5414e250d53f7fa71eb88b7"
+}

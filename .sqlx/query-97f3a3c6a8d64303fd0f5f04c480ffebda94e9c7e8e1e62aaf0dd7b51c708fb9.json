@@ -1,0 +1,50 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT zone, seconds, meters FROM raw_hr_zone_time WHERE raw_activity_id = ? ORDER BY zone",
+  "describe": {
+    "columns": [
+      {
+        "name": "zone",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "raw_hr_zone_time",
+            "name": "zone"
+          }
+        }
+      },
+      {
+        "name": "seconds",
+        "ordinal": 1,
+        "type_info": "Float",
+        "origin": {
+          "Table": {
+            "table": "raw_hr_zone_time",
+            "name": "seconds"
+          }
+        }
+      },
+      {
+        "name": "meters",
+        "ordinal": 2,
+        "type_info": "Float",
+        "origin": {
+          "Table": {
+            "table": "raw_hr_zone_time",
+            "name": "meters"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "97f3a3c6a8d64303fd0f5f04c480ffebda94e9c7e8e1e62aaf0dd7b51c708fb9"
+}

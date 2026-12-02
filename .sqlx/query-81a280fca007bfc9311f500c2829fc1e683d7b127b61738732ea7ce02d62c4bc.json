@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO raw_hr_zone_time (raw_activity_id, zone, seconds, meters) VALUES (?, ?, ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "81a280fca007bfc9311f500c2829fc1e683d7b127b61738732ea7ce02d62c4bc"
+}

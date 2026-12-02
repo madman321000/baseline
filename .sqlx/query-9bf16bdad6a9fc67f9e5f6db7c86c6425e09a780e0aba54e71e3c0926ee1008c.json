@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT r.id as \"id!\", r.source_id FROM raw_activity r\n               WHERE r.source = ? AND NOT EXISTS\n                 (SELECT 1 FROM raw_stream s WHERE s.raw_activity_id = r.id AND s.kind = ?)\n               ORDER BY r.start_utc DESC LIMIT ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "raw_activity",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "source_id",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "raw_activity",
+            "name": "source_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "9bf16bdad6a9fc67f9e5f6db7c86c6425e09a780e0aba54e71e3c0926ee1008c"
+}

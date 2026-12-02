@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM activity WHERE user_locked = 0 AND id IN\n                   (SELECT activity_id FROM activity_link WHERE raw_activity_id = ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "d57be0e051fb770e9a882245e37ee041b576f48a02845f6ca1124cb5bac10f04"
+}

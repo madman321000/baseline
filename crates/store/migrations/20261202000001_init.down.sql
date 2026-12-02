@@ -1,0 +1,10 @@
+DROP TABLE ingest_log;
+DROP TABLE settings;
+DROP TABLE sync_cursor;
+DROP TABLE activity_link;
+DROP TABLE activity;
+DROP TABLE recovery;
+DROP TABLE daily_metric;
+DROP TABLE raw_stream;
+DROP TABLE raw_hr_zone_time;
+DROP TABLE raw_activity;

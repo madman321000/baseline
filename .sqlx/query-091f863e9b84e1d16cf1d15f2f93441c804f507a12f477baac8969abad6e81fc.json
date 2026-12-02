@@ -1,0 +1,86 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT received_at, bytes, metrics, workouts, status, detail FROM ingest_log\n             WHERE source = ? ORDER BY id DESC LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "received_at",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ingest_log",
+            "name": "received_at"
+          }
+        }
+      },
+      {
+        "name": "bytes",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "ingest_log",
+            "name": "bytes"
+          }
+        }
+      },
+      {
+        "name": "metrics",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "ingest_log",
+            "name": "metrics"
+          }
+        }
+      },
+      {
+        "name": "workouts",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "ingest_log",
+            "name": "workouts"
+          }
+        }
+      },
+      {
+        "name": "status",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ingest_log",
+            "name": "status"
+          }
+        }
+      },
+      {
+        "name": "detail",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ingest_log",
+            "name": "detail"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "091f863e9b84e1d16cf1d15f2f93441c804f507a12f477baac8969abad6e81fc"
+}

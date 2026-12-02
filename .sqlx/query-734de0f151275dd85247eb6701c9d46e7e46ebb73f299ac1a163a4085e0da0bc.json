@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO activity_link (activity_id, raw_activity_id) VALUES (?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "734de0f151275dd85247eb6701c9d46e7e46ebb73f299ac1a163a4085e0da0bc"
+}

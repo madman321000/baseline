@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO sync_cursor (source, resource, cursor, updated_at) VALUES (?, ?, ?, ?)\n             ON CONFLICT (source, resource) DO UPDATE SET cursor = excluded.cursor, updated_at = excluded.updated_at",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "c7f43d91bfaf16170c092a718c00a1b8209fa72f4d1182d3384fdc7a898ca4fe"
+}

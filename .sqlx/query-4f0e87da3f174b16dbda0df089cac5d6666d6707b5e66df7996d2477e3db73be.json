@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT MAX(updated_at) as \"m: String\" FROM sync_cursor WHERE source = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "m: String",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "4f0e87da3f174b16dbda0df089cac5d6666d6707b5e66df7996d2477e3db73be"
+}

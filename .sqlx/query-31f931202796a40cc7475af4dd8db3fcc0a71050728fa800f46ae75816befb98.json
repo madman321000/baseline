@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO raw_activity\n                 (source, source_id, start_utc, end_utc, sport_raw, sport_family, distance_m, moving_s, elapsed_s,\n                  avg_hr, max_hr, kj, strain, hr_detail, source_app, payload_json, ingested_at)\n               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)\n               ON CONFLICT (source, source_id) DO UPDATE SET\n                 start_utc = excluded.start_utc, end_utc = excluded.end_utc, sport_raw = excluded.sport_raw,\n                 sport_family = excluded.sport_family, distance_m = excluded.distance_m, moving_s = excluded.moving_s,\n                 elapsed_s = excluded.elapsed_s, avg_hr = excluded.avg_hr, max_hr = excluded.max_hr, kj = excluded.kj,\n                 strain = excluded.strain,\n                 hr_detail = MAX(raw_activity.hr_detail, excluded.hr_detail),\n                 source_app = excluded.source_app, payload_json = excluded.payload_json,\n                 ingested_at = excluded.ingested_at\n               RETURNING id as \"id!\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "raw_activity",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 17
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "31f931202796a40cc7475af4dd8db3fcc0a71050728fa800f46ae75816befb98"
+}

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO ingest_log (source, received_at, bytes, metrics, workouts, status, detail)\n             VALUES (?, ?, ?, ?, ?, ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 7
+    },
+    "nullable": []
+  },
+  "hash": "2ad686b8faeeb5b3a497b8406b41c3b36f40f48de641011737a7b9861baa3c5c"
+}

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM activity_link WHERE raw_activity_id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "aabe8a86429a6c83af1004062c5a6518481fec778da8f6290de350fe831e38b3"
+}

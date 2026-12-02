@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO raw_stream (raw_activity_id, kind, data_blob) VALUES (?, ?, ?)\n             ON CONFLICT (raw_activity_id, kind) DO UPDATE SET data_blob = excluded.data_blob",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "de8d081ff5033c48d8aa814a677fe04da576cbe4c960ded1f8871230f34f51f5"
+}

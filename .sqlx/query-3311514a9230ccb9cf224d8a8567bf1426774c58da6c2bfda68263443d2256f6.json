@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT DISTINCT source_app FROM daily_metric WHERE source = 'apple_health' AND source_app <> ''\n             ORDER BY source_app",
+  "describe": {
+    "columns": [
+      {
+        "name": "source_app",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "daily_metric",
+            "name": "source_app"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "3311514a9230ccb9cf224d8a8567bf1426774c58da6c2bfda68263443d2256f6"
+}

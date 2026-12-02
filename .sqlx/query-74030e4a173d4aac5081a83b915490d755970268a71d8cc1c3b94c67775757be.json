@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT raw_activity_id FROM activity_link WHERE activity_id = ? ORDER BY raw_activity_id",
+  "describe": {
+    "columns": [
+      {
+        "name": "raw_activity_id",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "activity_link",
+            "name": "raw_activity_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "74030e4a173d4aac5081a83b915490d755970268a71d8cc1c3b94c67775757be"
+}

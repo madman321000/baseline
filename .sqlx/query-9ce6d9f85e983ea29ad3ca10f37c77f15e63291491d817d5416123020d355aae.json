@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT data_blob FROM raw_stream WHERE raw_activity_id = ? AND kind = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "data_blob",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "raw_stream",
+            "name": "data_blob"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "9ce6d9f85e983ea29ad3ca10f37c77f15e63291491d817d5416123020d355aae"
+}

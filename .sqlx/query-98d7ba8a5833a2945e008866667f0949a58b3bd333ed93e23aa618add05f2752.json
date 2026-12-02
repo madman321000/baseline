@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM raw_hr_zone_time WHERE raw_activity_id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "98d7ba8a5833a2945e008866667f0949a58b3bd333ed93e23aa618add05f2752"
+}

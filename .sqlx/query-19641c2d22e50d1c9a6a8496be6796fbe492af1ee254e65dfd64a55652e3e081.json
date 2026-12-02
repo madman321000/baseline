@@ -1,0 +1,218 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id as \"id!\", start_utc, end_utc, date_local, sport_family, distance_m, moving_s, avg_hr, max_hr,\n                      kj, trimp, load_method, strain, zone_json, primary_source, merged_from_json, user_locked\n               FROM activity WHERE start_utc >= ? AND start_utc < ? ORDER BY start_utc DESC, id DESC",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "activity",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "start_utc",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "activity",
+            "name": "start_utc"
+          }
+        }
+      },
+      {
+        "name": "end_utc",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "activity",
+            "name": "end_utc"
+          }
+        }
+      },
+      {
+        "name": "date_local",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "activity",
+            "name": "date_local"
+          }
+        }
+      },
+      {
+        "name": "sport_family",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "activity",
+            "name": "sport_family"
+          }
+        }
+      },
+      {
+        "name": "distance_m",
+        "ordinal": 5,
+        "type_info": "Float",
+        "origin": {
+          "Table": {
+            "table": "activity",
+            "name": "distance_m"
+          }
+        }
+      },
+      {
+        "name": "moving_s",
+        "ordinal": 6,
+        "type_info": "Float",
+        "origin": {
+          "Table": {
+            "table": "activity",
+            "name": "moving_s"
+          }
+        }
+      },
+      {
+        "name": "avg_hr",
+        "ordinal": 7,
+        "type_info": "Float",
+        "origin": {
+          "Table": {
+            "table": "activity",
+            "name": "avg_hr"
+          }
+        }
+      },
+      {
+        "name": "max_hr",
+        "ordinal": 8,
+        "type_info": "Float",
+        "origin": {
+          "Table": {
+            "table": "activity",
+            "name": "max_hr"
+          }
+        }
+      },
+      {
+        "name": "kj",
+        "ordinal": 9,
+        "type_info": "Float",
+        "origin": {
+          "Table": {
+            "table": "activity",
+            "name": "kj"
+          }
+        }
+      },
+      {
+        "name": "trimp",
+        "ordinal": 10,
+        "type_info": "Float",
+        "origin": {
+          "Table": {
+            "table": "activity",
+            "name": "trimp"
+          }
+        }
+      },
+      {
+        "name": "load_method",
+        "ordinal": 11,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "activity",
+            "name": "load_method"
+          }
+        }
+      },
+      {
+        "name": "strain",
+        "ordinal": 12,
+        "type_info": "Float",
+        "origin": {
+          "Table": {
+            "table": "activity",
+            "name": "strain"
+          }
+        }
+      },
+      {
+        "name": "zone_json",
+        "ordinal": 13,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "activity",
+            "name": "zone_json"
+          }
+        }
+      },
+      {
+        "name": "primary_source",
+        "ordinal": 14,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "activity",
+            "name": "primary_source"
+          }
+        }
+      },
+      {
+        "name": "merged_from_json",
+        "ordinal": 15,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "activity",
+            "name": "merged_from_json"
+          }
+        }
+      },
+      {
+        "name": "user_locked",
+        "ordinal": 16,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "activity",
+            "name": "user_locked"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "19641c2d22e50d1c9a6a8496be6796fbe492af1ee254e65dfd64a55652e3e081"
+}

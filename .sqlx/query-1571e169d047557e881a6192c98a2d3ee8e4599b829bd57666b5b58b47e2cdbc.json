@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO recovery (date_local, source, score, hrv_ms, rhr, spo2, skin_temp_c, sleep_s, sleep_perf, updated_at)\n             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)\n             ON CONFLICT (date_local, source) DO UPDATE SET\n               score = excluded.score, hrv_ms = excluded.hrv_ms, rhr = excluded.rhr, spo2 = excluded.spo2,\n               skin_temp_c = excluded.skin_temp_c, sleep_s = excluded.sleep_s, sleep_perf = excluded.sleep_perf,\n               updated_at = excluded.updated_at",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 10
+    },
+    "nullable": []
+  },
+  "hash": "1571e169d047557e881a6192c98a2d3ee8e4599b829bd57666b5b58b47e2cdbc"
+}

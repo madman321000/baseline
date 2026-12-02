@@ -1,0 +1,86 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT date_local, source, metric, value, unit, source_app FROM daily_metric\n             WHERE metric = ? AND date_local BETWEEN ? AND ? ORDER BY date_local, source, source_app",
+  "describe": {
+    "columns": [
+      {
+        "name": "date_local",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "daily_metric",
+            "name": "date_local"
+          }
+        }
+      },
+      {
+        "name": "source",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "daily_metric",
+            "name": "source"
+          }
+        }
+      },
+      {
+        "name": "metric",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "daily_metric",
+            "name": "metric"
+          }
+        }
+      },
+      {
+        "name": "value",
+        "ordinal": 3,
+        "type_info": "Float",
+        "origin": {
+          "Table": {
+            "table": "daily_metric",
+            "name": "value"
+          }
+        }
+      },
+      {
+        "name": "unit",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "daily_metric",
+            "name": "unit"
+          }
+        }
+      },
+      {
+        "name": "source_app",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "daily_metric",
+            "name": "source_app"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "a32a584b91d94656429e0ce3f9ad7e58eca6fd5b79d5b830177d0a97baaf8f5d"
+}

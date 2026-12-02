@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO daily_metric (date_local, source, metric, value, unit, source_app, updated_at)\n             VALUES (?, ?, ?, ?, ?, ?, ?)\n             ON CONFLICT (date_local, source, metric, source_app) DO UPDATE SET\n               value = excluded.value, unit = excluded.unit, updated_at = excluded.updated_at",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 7
+    },
+    "nullable": []
+  },
+  "hash": "de455b2a5cc9f732ea69be1e1f10cd13226d783aa99c3391acca472036a6884f"
+}
