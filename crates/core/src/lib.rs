@@ -3,6 +3,7 @@
 //! Everything here is a function over plain structs so it can be unit- and property-tested
 //! without a database or network. See `docs/metrics.md` and `docs/dedup.md`.
 
+pub mod aggregate;
 pub mod metrics;
 pub mod model;
 pub mod sport;

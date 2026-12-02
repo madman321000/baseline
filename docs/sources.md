@@ -100,12 +100,25 @@ Source: help.healthyapps.dev/en/health-auto-export/export-format (+ /health-metr
 
 ### Baseline's HAE receiver (as implemented)
 
-- `POST /hae/ingest` on `0.0.0.0:{hae_port}` (default 8765), body limit 128 MB, header `X-Baseline-Token` compared in
-  constant time. An empty configured token rejects everything. `GET /health` → `ok` (for testing the automation URL).
-- Responses: `200 {ok, metrics, workouts, bad_points, skipped_metrics}`, `401` wrong/missing token, `400` unparseable
-  JSON (logged to `ingest_log` with status `error`), `500` if the DB write fails.
-- Metrics are aggregated per local day (Sum / Mean / Last by metric) and keyed by the writing app (`source`, e.g.
-  "MacroFactor") so precedence can pick one app per metric later. Workouts become `raw_activity` rows
-  (`source = apple_health`, `source_id = id`); `route` is dropped; `heartRateData` Avg points are stored gzip'd as the
-  `hr_samples` stream for zone computation.
-- Each successful ingest emits `ServerEvent::HaeIngested { window }` so the app recomputes merges only for that UTC window.
+- `POST /hae/ingest` on `0.0.0.0:{hae_port}` (default 8765), body limit 128 MB, at most 2 requests processed
+  at once (503 otherwise; HAE retries). The `X-Baseline-Token` header is checked in constant time **before the
+  body is read**. An empty configured token rejects everything. `GET /health` → `ok`.
+- Responses: `200 {ok, metrics, workouts, bad_points, skipped_metrics, skipped_workouts, warning}`, `401` wrong
+  or missing token, `400` unparseable JSON (logged to `ingest_log` as `error`, with only the error class and
+  position, never payload text), `500` if the DB write fails.
+- **Metric samples are stored one by one** (`metric_point`, keyed by metric, writing app, start, end) and every
+  touched day is recomputed from all stored samples (`core::aggregate`: Sum / Mean / latest-timestamp Last).
+  So a day split across requests or batches adds up, and re-sending the same samples is idempotent.
+- **Required HAE settings**: Export Version 2; one automation for Health Metrics and one for Workouts; date range
+  "Default" or "Previous 7 Days" (with Summarize on, each request must carry complete days). "Since Last Sync"
+  with Summarize on sends partial days under the same timestamp, which would replace the day's total: the
+  receiver flags it (from the `automation-period` header) in the response and the ingest log.
+- Values are validated: non-finite or negative quantities, resting HR outside 25–250 bpm, and sleep over 24 h
+  per sample are counted as `bad_points`. Odd shapes in one metric, point or optional workout field never reject
+  the rest of the payload. Version-1 workouts (no `id`) are reported in `skipped_workouts`.
+- Workouts become `raw_activity` rows (`source = apple_health`, `source_id = id`); `route` is dropped;
+  `heartRateData` Avg points (HR clamped to 25–250 bpm; samples stamped up to 60 s before `start` by minute
+  grouping are moved to 0) are stored gzip'd as the `hr_samples` stream in the same transaction. A re-sent workout
+  without samples keeps earlier samples (HR detail never downgrades). `activeEnergyBurned` is expended energy (kJ).
+- Each successful ingest emits `ServerEvent::HaeIngested { window }` so the app recomputes merges only for that
+  UTC window.

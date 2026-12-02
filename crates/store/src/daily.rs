@@ -1,10 +1,13 @@
 //! Daily metrics and nightly recovery.
 
-use baseline_core::model::{DailyMetric, Recovery, Source};
+use std::collections::BTreeSet;
+
+use baseline_core::aggregate::{aggregate, day_agg};
+use baseline_core::model::{DailyMetric, MetricPoint, Recovery, Source};
 use chrono::NaiveDate;
 
 use crate::raw::source_from;
-use crate::{day, now, parse_day, Result, Store};
+use crate::{day, now, parse_day, parse_ts, ts, Result, Store};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct RecoveryRow {
@@ -14,6 +17,77 @@ pub struct RecoveryRow {
 }
 
 impl Store {
+    /// Upsert individual samples and recompute `daily_metric` for every (source, metric, app, day) they
+    /// touch, from all stored samples of that day (rules in `core::aggregate`). One transaction.
+    /// Non-finite values are skipped. Returns the number of days recomputed.
+    pub async fn upsert_metric_points(&self, ps: &[MetricPoint]) -> Result<usize> {
+        let mut tx = self.write_tx().await?;
+        let u = now();
+        let mut touched: BTreeSet<(&str, &str, &str, NaiveDate, &str)> = BTreeSet::new();
+        for p in ps.iter().filter(|p| p.value.is_finite()) {
+            let (src, start, d) = (p.source.as_str(), ts(p.start_utc), day(p.date_local));
+            let end = p.end_utc.map(ts).unwrap_or_default();
+            sqlx::query!(
+                "INSERT INTO metric_point (source, metric, source_app, start_utc, end_utc, date_local, value, unit, updated_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 ON CONFLICT (source, metric, source_app, start_utc, end_utc) DO UPDATE SET
+                   date_local = excluded.date_local, value = excluded.value, unit = excluded.unit,
+                   updated_at = excluded.updated_at",
+                src,
+                p.metric,
+                p.source_app,
+                start,
+                end,
+                d,
+                p.value,
+                p.unit,
+                u
+            )
+            .execute(&mut *tx)
+            .await?;
+            touched.insert((src, &p.metric, &p.source_app, p.date_local, &p.unit));
+        }
+        let mut days = 0;
+        for (src, metric, app, date, unit) in touched {
+            let d = day(date);
+            let rows = sqlx::query!(
+                "SELECT start_utc, value FROM metric_point
+                 WHERE source = ? AND metric = ? AND source_app = ? AND date_local = ?",
+                src,
+                metric,
+                app,
+                d
+            )
+            .fetch_all(&mut *tx)
+            .await?;
+            let mut samples = Vec::with_capacity(rows.len());
+            for r in rows {
+                samples.push((parse_ts("metric_point.start_utc", &r.start_utc)?, r.value));
+            }
+            let Some(value) = aggregate(day_agg(metric), &samples) else {
+                continue;
+            };
+            sqlx::query!(
+                "INSERT INTO daily_metric (date_local, source, metric, value, unit, source_app, updated_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?)
+                 ON CONFLICT (date_local, source, metric, source_app) DO UPDATE SET
+                   value = excluded.value, unit = excluded.unit, updated_at = excluded.updated_at",
+                d,
+                src,
+                metric,
+                value,
+                unit,
+                app,
+                u
+            )
+            .execute(&mut *tx)
+            .await?;
+            days += 1;
+        }
+        tx.commit().await?;
+        Ok(days)
+    }
+
     /// Upsert on `(date_local, source, metric, source_app)`. Re-sending the same day replaces the value
     /// (HAE re-exports today's running totals several times a day).
     pub async fn upsert_daily_metric(&self, m: &DailyMetric) -> Result<()> {

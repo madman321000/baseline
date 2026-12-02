@@ -22,15 +22,26 @@ pub struct OAuthCallback {
     pub error: Option<String>,
 }
 
-/// Pending OAuth flows, keyed by `state`.
+/// Providers with a callback route (and their display names); anything else is 404.
+pub const PROVIDERS: [(&str, &str); 2] = [("strava", "Strava"), ("whoop", "WHOOP")];
+
+type Pending = HashMap<String, (&'static str, oneshot::Sender<OAuthCallback>)>;
+
+/// Pending OAuth flows, keyed by `state`, each bound to the provider it was started for.
 #[derive(Clone, Default)]
-pub struct OAuthWaiters(Arc<Mutex<HashMap<String, oneshot::Sender<OAuthCallback>>>>);
+pub struct OAuthWaiters(Arc<Mutex<Pending>>);
 
 impl OAuthWaiters {
-    /// Register a flow; the receiver resolves when the browser hits the callback with this `state`.
-    pub fn register(&self, state: &str) -> oneshot::Receiver<OAuthCallback> {
+    /// Register a flow; the receiver resolves when the browser hits `provider`'s callback with this
+    /// `state`. Callers must time out (the user may never finish in the browser) and then
+    /// [`OAuthWaiters::cancel`].
+    pub fn register(
+        &self,
+        provider: &'static str,
+        state: &str,
+    ) -> oneshot::Receiver<OAuthCallback> {
         let (tx, rx) = oneshot::channel();
-        self.lock().insert(state.to_string(), tx);
+        self.lock().insert(state.to_string(), (provider, tx));
         rx
     }
 
@@ -38,14 +49,19 @@ impl OAuthWaiters {
         self.lock().remove(state);
     }
 
+    /// Deliver to the waiter for `state`, only if it was started for the same provider.
     fn complete(&self, state: &str, cb: OAuthCallback) -> bool {
-        match self.lock().remove(state) {
-            Some(tx) => tx.send(cb).is_ok(),
+        let mut map = self.lock();
+        if !matches!(map.get(state), Some((p, _)) if *p == cb.provider) {
+            return false;
+        }
+        match map.remove(state) {
+            Some((_, tx)) => tx.send(cb).is_ok(),
             None => false,
         }
     }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<String, oneshot::Sender<OAuthCallback>>> {
+    fn lock(&self) -> std::sync::MutexGuard<'_, Pending> {
         match self.0.lock() {
             Ok(g) => g,
             Err(p) => p.into_inner(),
@@ -67,7 +83,8 @@ pub fn router(state: ServerState) -> Router {
         .with_state(state)
 }
 
-fn page(status: StatusCode, title: &str, msg: &str) -> Response {
+/// Only fixed strings are interpolated (never request data), so no escaping is needed.
+fn page(status: StatusCode, title: &'static str, msg: &str) -> Response {
     let html = format!(
         "<!doctype html><meta charset=utf-8><title>Baseline</title>\
          <body style=\"font-family:-apple-system,system-ui;background:#0b0d12;color:#e6e8ef;display:grid;place-items:center;height:100vh;margin:0\">\
@@ -81,6 +98,13 @@ async fn callback(
     Path(provider): Path<String>,
     Query(q): Query<CallbackQuery>,
 ) -> Response {
+    let Some(&(provider, name)) = PROVIDERS.iter().find(|(p, _)| *p == provider) else {
+        return page(
+            StatusCode::NOT_FOUND,
+            "Unknown provider",
+            "This link isn't for Baseline.",
+        );
+    };
     let Some(st) = q.state.as_deref() else {
         return page(
             StatusCode::BAD_REQUEST,
@@ -90,7 +114,7 @@ async fn callback(
     };
     let failed = q.error.is_some() || q.code.is_none();
     let cb = OAuthCallback {
-        provider: provider.clone(),
+        provider: provider.to_string(),
         code: q.code,
         scope: q.scope,
         error: q.error,
@@ -112,7 +136,7 @@ async fn callback(
         page(
             StatusCode::OK,
             "Connected",
-            &format!("{provider} is connected to Baseline. You can close this tab."),
+            &format!("{name} is connected to Baseline. You can close this tab."),
         )
     }
 }
@@ -128,7 +152,7 @@ mod tests {
     #[tokio::test]
     async fn delivers_code_to_waiter_once() {
         let (s, _rx) = state("t").await;
-        let rx = s.oauth.register("abcd1234");
+        let rx = s.oauth.register("strava", "abcd1234");
         let app = router(s.clone());
         let uri = "/oauth/callback/strava?state=abcd1234&code=XYZ&scope=read,activity:read_all";
         let r = app
@@ -152,7 +176,7 @@ mod tests {
     #[tokio::test]
     async fn denied_and_unknown_state() {
         let (s, _rx) = state("t").await;
-        let rx = s.oauth.register("s1");
+        let rx = s.oauth.register("whoop", "s1");
         let app = router(s.clone());
         let r = app
             .clone()
@@ -174,5 +198,34 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(r.status(), StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn provider_allowlisted_and_bound_to_state() {
+        let (s, _rx) = state("t").await;
+        let mut rx = s.oauth.register("strava", "s2");
+        let app = router(s.clone());
+        let get = |uri: &str| Request::get(uri).body(Body::empty()).unwrap();
+        let r = app
+            .clone()
+            .oneshot(get("/oauth/callback/%3Cimg%20src%3Dx%3E?state=s2&code=x"))
+            .await
+            .unwrap();
+        assert_eq!(r.status(), StatusCode::NOT_FOUND);
+        assert!(!body_string(r).await.contains("<img"));
+        // WHOOP's callback can't complete Strava's flow.
+        let r = app
+            .clone()
+            .oneshot(get("/oauth/callback/whoop?state=s2&code=x"))
+            .await
+            .unwrap();
+        assert_eq!(r.status(), StatusCode::BAD_REQUEST);
+        assert!(rx.try_recv().is_err());
+        let r = app
+            .oneshot(get("/oauth/callback/strava?state=s2&code=x"))
+            .await
+            .unwrap();
+        assert_eq!(r.status(), StatusCode::OK);
+        assert_eq!(rx.await.unwrap().code.as_deref(), Some("x"));
     }
 }

@@ -209,6 +209,22 @@ pub struct DailyMetric {
     pub source_app: String,
 }
 
+/// One sample of a daily metric, kept individually so a day can be recomputed when more samples arrive
+/// (see [`crate::aggregate`]). Identified by `(source, metric, source_app, start_utc, end_utc)`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MetricPoint {
+    pub source: Source,
+    pub metric: String,
+    pub source_app: String,
+    /// The local day this sample counts towards.
+    pub date_local: NaiveDate,
+    pub start_utc: DateTime<Utc>,
+    /// For interval samples (sleep segments); `None` for instants and daily summaries.
+    pub end_utc: Option<DateTime<Utc>>,
+    pub value: f64,
+    pub unit: String,
+}
+
 /// One night's recovery/sleep summary from one source.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct Recovery {

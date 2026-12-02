@@ -41,7 +41,7 @@ clippy:
 
 # Enforce the core rule: no async/I/O/platform crates in baseline-core's dependency tree.
 core-purity:
-    @! cargo tree -p baseline-core -e normal --features ts --prefix none | grep -E '^(tokio|reqwest|sqlx|tauri|hyper|mio|axum|keyring) ' \
+    @! cargo tree -p baseline-core -e normal --all-features --target all --prefix none | grep -E '^(tokio|reqwest|sqlx|tauri|hyper|mio|axum|keyring) ' \
         || (echo "baseline-core must not depend on async/I/O crates" && false)
 
 fmt:

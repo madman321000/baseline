@@ -3,7 +3,7 @@ source: crates/connectors/tests/hae_fixtures.rs
 expression: p
 ---
 {
-  "daily": [],
+  "points": [],
   "workouts": [
     {
       "raw": {
@@ -91,5 +91,6 @@ expression: p
     }
   ],
   "skipped_metrics": [],
+  "skipped_workouts": [],
   "bad_points": 1
 }

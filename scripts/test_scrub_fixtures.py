@@ -30,3 +30,13 @@ assert "foodType" not in out
 whoop = {"user_id": 10129, "records": [{"user_id": 10129, "score": {"strain": 8.2}}]}
 assert scrub.scrub(whoop) == {"user_id": 4242, "records": [{"user_id": 4242, "score": {"strain": 8.2}}]}
 print("scrub tests: ok")
+
+# Tokens, raw coordinates, photos and owner names in gear are removed.
+tok = {"access_token": "a", "refresh_token": "r", "expires_at": 1, "embed_token": "e"}
+assert scrub.scrub(tok) == {"expires_at": 1}, scrub.scrub(tok)
+geo = {"start_latitude": 52.5, "start_longitude": 13.4, "w": {"lat": 1.0, "lon": 2.0, "latitude": 3.0}}
+assert scrub.scrub(geo) == {"start_latitude": None, "start_longitude": None,
+                            "w": {"lat": None, "lon": None, "latitude": None}}, scrub.scrub(geo)
+act = {"gear": {"id": "g1", "name": "Jane's Pegasus"}, "photos": {"primary": {"urls": {"100": "https://x"}}}}
+assert scrub.scrub(act) == {"gear": {"id": "g1", "name": "Pegasus"}}, scrub.scrub(act)
+print("scrub tests (tokens/geo): ok")

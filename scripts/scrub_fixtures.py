@@ -6,7 +6,9 @@ Reads every `*.raw.json` under the given directory and writes a scrubbed
 
 What is scrubbed:
   * names, emails, usernames, cities/states/countries, profile photos, bios
-  * GPS: latlng streams, start/end_latlng, map polylines, workout routes
+  * GPS: latlng streams, start/end_latlng, lat/lon keys, map polylines, workout routes
+  * OAuth tokens, photos
+Free text (activity names, descriptions) is kept apart from emails: review it by eye before committing.
   * user/athlete ids are replaced with a fixed fake id
 Health values (HR, pace, kcal, dates) are kept: they are the point of the fixture.
 """
@@ -19,9 +21,15 @@ DROP = {
     "firstname", "lastname", "username", "email", "city", "state", "country",
     "profile", "profile_medium", "bio", "premium", "summit", "friend", "follower",
     "first_name", "last_name", "location_city", "location_state", "location_country",
-    "route", "summary_polyline", "polyline", "foodType",
+    "route", "summary_polyline", "polyline", "foodType", "photos",
+    # credentials that can appear in captured OAuth/API responses
+    "access_token", "refresh_token", "embed_token", "id_token",
 }
-BLANK_GPS = {"latlng", "start_latlng", "end_latlng", "map"}
+BLANK_GPS = {
+    "latlng", "start_latlng", "end_latlng", "map",
+    "start_latitude", "start_longitude", "end_latitude", "end_longitude",
+    "lat", "lon", "lng", "latitude", "longitude",
+}
 FAKE_ID_KEYS = {"user_id", "athlete_id"}
 FAKE_ID = 4242
 EMAIL = re.compile(r"[\w.+-]+@[\w-]+(\.[\w-]+)+")
@@ -33,7 +41,7 @@ PROFILE_HINT_KEYS = {"firstname", "lastname", "first_name", "last_name", "userna
 
 def scrub_str(v: str, key=None) -> str:
     v = EMAIL.sub("redacted@example.com", v)
-    if key in {"source", "name", "sourceName"}:
+    if key in {"source", "name", "sourceName", "gear"}:
         v = "|".join(POSSESSIVE.sub("", part) for part in v.split("|"))
     return v
 
@@ -58,7 +66,8 @@ def scrub(node, parent_key=None):
                 out[k] = {"id": FAKE_ID}
                 continue
             if isinstance(v, str):
-                out[k] = scrub_str(v, k if k != "name" or parent_key == "source" else None)
+                owned = parent_key in {"source", "gear"} or (k != "name")
+                out[k] = scrub_str(v, k if owned else None)
                 continue
             out[k] = scrub(v, k)
         return out

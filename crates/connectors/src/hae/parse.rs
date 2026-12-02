@@ -1,20 +1,41 @@
-//! HAE export → `DailyMetric`s and `RawActivity`s. Pure; snapshot-tested on fixtures.
+//! HAE export → `MetricPoint`s and `RawActivity`s. Pure; snapshot-tested on fixtures.
+//!
+//! Metric samples are returned individually (not summed per day): the store keeps every sample and
+//! recomputes each touched day, so a day delivered across several requests adds up correctly.
 
 use std::collections::BTreeMap;
 
-use baseline_core::model::{metric, DailyMetric, HrDetail, RawActivity, Source};
+use baseline_core::aggregate::{aggregate, day_agg};
+use baseline_core::model::{metric, DailyMetric, HrDetail, MetricPoint, RawActivity, Source};
 use baseline_core::sport::sport_family;
 use baseline_core::zones::HrSample;
 use chrono::{DateTime, FixedOffset, NaiveDate, Utc};
 use serde::Serialize;
 use serde_json::{Map, Value};
 
-use super::model::{Export, Metric, Qty, Workout};
+use super::model::{Export, Qty, Workout};
 
 #[derive(Debug, thiserror::Error)]
 pub enum HaeError {
-    #[error("not a Health Auto Export JSON payload: {0}")]
-    Json(#[from] serde_json::Error),
+    /// Only the error class and position are kept: serde messages can quote payload fragments.
+    #[error(
+        "not a Health Auto Export JSON payload ({kind} error at line {line}, column {column})"
+    )]
+    Json {
+        kind: String,
+        line: usize,
+        column: usize,
+    },
+}
+
+impl From<serde_json::Error> for HaeError {
+    fn from(e: serde_json::Error) -> Self {
+        HaeError::Json {
+            kind: format!("{:?}", e.classify()).to_lowercase(),
+            line: e.line(),
+            column: e.column(),
+        }
+    }
 }
 
 /// A workout plus its HR samples (seconds from start), for zone-time computation once zones are known.
@@ -37,12 +58,62 @@ impl ParsedWorkout {
 
 #[derive(Debug, Default, Clone, PartialEq, Serialize)]
 pub struct HaeParsed {
-    pub daily: Vec<DailyMetric>,
+    pub points: Vec<MetricPoint>,
     pub workouts: Vec<ParsedWorkout>,
     /// Metric names we don't ingest (reported, not an error).
     pub skipped_metrics: Vec<String>,
-    /// Data points / workouts that could not be parsed (bad date, missing qty, …).
+    /// Workouts not ingested and why (e.g. export version 1 without ids).
+    pub skipped_workouts: Vec<String>,
+    /// Data points / workouts that could not be parsed or had impossible values.
     pub bad_points: usize,
+}
+
+impl HaeParsed {
+    /// What this payload alone says per day (for tests and previews; the store recomputes days from
+    /// every stored sample).
+    pub fn daily(&self) -> Vec<DailyMetric> {
+        type Samples<'a> = (Vec<(DateTime<Utc>, f64)>, &'a str);
+        let mut by: BTreeMap<(NaiveDate, &str, &str), Samples> =
+            BTreeMap::new();
+        for p in &self.points {
+            by.entry((p.date_local, p.metric.as_str(), p.source_app.as_str()))
+                .or_insert_with(|| (Vec::new(), p.unit.as_str()))
+                .0
+                .push((p.start_utc, p.value));
+        }
+        by.into_iter()
+            .filter_map(|((date, m, app), (samples, unit))| {
+                Some(DailyMetric {
+                    date_local: date,
+                    source: Source::AppleHealth,
+                    metric: m.to_string(),
+                    value: aggregate(day_agg(m), &samples)?,
+                    unit: unit.to_string(),
+                    source_app: app.to_string(),
+                })
+            })
+            .collect()
+    }
+
+    /// UTC span covered by this payload's workouts and metric days (days widened by one each side,
+    /// since a local day can straddle two UTC days).
+    pub fn window(&self) -> Option<(DateTime<Utc>, DateTime<Utc>)> {
+        let mut span: Option<(DateTime<Utc>, DateTime<Utc>)> = None;
+        let mut add = |a: DateTime<Utc>, b: DateTime<Utc>| {
+            span = Some(span.map_or((a, b), |(lo, hi)| (lo.min(a), hi.max(b))));
+        };
+        for w in &self.workouts {
+            add(w.raw.start_utc, w.raw.end_utc);
+        }
+        for p in &self.points {
+            let midnight = p.date_local.and_time(chrono::NaiveTime::MIN).and_utc();
+            add(
+                midnight - chrono::Duration::days(1),
+                midnight + chrono::Duration::days(2),
+            );
+        }
+        span
+    }
 }
 
 /// `yyyy-MM-dd HH:mm:ss Z`, e.g. `2024-02-06 14:30:00 -0800`. Also accepts RFC 3339.
@@ -52,36 +123,27 @@ pub fn parse_date(s: &str) -> Option<DateTime<FixedOffset>> {
         .or_else(|| DateTime::parse_from_rfc3339(s.trim()).ok())
 }
 
-/// How same-day samples of one metric are combined (per source app).
-#[derive(Debug, Clone, Copy, PartialEq)]
-enum Agg {
-    Sum,
-    Mean,
-    Last,
-}
-
-/// HAE metric name (snake_case of the Health display name) → (canonical key, unit, aggregation).
+/// HAE metric name (snake_case of the Health display name) → (canonical key, unit).
 /// Several aliases are accepted where the exact identifier is UNVERIFIED (see docs/sources.md).
-fn metric_spec(name: &str) -> Option<(&'static str, &'static str, Agg)> {
+/// How a day's samples combine is `core::aggregate::day_agg`.
+fn metric_spec(name: &str) -> Option<(&'static str, &'static str)> {
     Some(match name {
-        "active_energy" | "active_energy_burned" => (metric::ACTIVE_ENERGY_KCAL, "kcal", Agg::Sum),
+        "active_energy" | "active_energy_burned" => (metric::ACTIVE_ENERGY_KCAL, "kcal"),
         "basal_energy_burned" | "basal_energy" | "resting_energy" => {
-            (metric::BASAL_ENERGY_KCAL, "kcal", Agg::Sum)
+            (metric::BASAL_ENERGY_KCAL, "kcal")
         }
-        "step_count" | "steps" => (metric::STEPS, "count", Agg::Sum),
-        "resting_heart_rate" => (metric::RESTING_HR, "bpm", Agg::Mean),
-        "heart_rate_variability" | "heart_rate_variability_sdnn" => {
-            (metric::HRV_MS, "ms", Agg::Mean)
-        }
-        "vo2_max" => (metric::VO2_MAX, "ml/kg/min", Agg::Mean),
-        "weight_body_mass" | "body_mass" | "weight" => (metric::WEIGHT_KG, "kg", Agg::Last),
-        "body_fat_percentage" => (metric::BODY_FAT_PCT, "%", Agg::Last),
-        "dietary_energy" => (metric::DIETARY_ENERGY_KCAL, "kcal", Agg::Sum),
-        "protein" => (metric::PROTEIN_G, "g", Agg::Sum),
-        "carbohydrates" => (metric::CARBS_G, "g", Agg::Sum),
-        "total_fat" => (metric::FAT_G, "g", Agg::Sum),
-        "fiber" | "dietary_fiber" => (metric::FIBER_G, "g", Agg::Sum),
-        "dietary_water" | "water" => (metric::WATER_ML, "mL", Agg::Sum),
+        "step_count" | "steps" => (metric::STEPS, "count"),
+        "resting_heart_rate" => (metric::RESTING_HR, "bpm"),
+        "heart_rate_variability" | "heart_rate_variability_sdnn" => (metric::HRV_MS, "ms"),
+        "vo2_max" => (metric::VO2_MAX, "ml/kg/min"),
+        "weight_body_mass" | "body_mass" | "weight" => (metric::WEIGHT_KG, "kg"),
+        "body_fat_percentage" => (metric::BODY_FAT_PCT, "%"),
+        "dietary_energy" => (metric::DIETARY_ENERGY_KCAL, "kcal"),
+        "protein" => (metric::PROTEIN_G, "g"),
+        "carbohydrates" => (metric::CARBS_G, "g"),
+        "total_fat" => (metric::FAT_G, "g"),
+        "fiber" | "dietary_fiber" => (metric::FIBER_G, "g"),
+        "dietary_water" | "water" => (metric::WATER_ML, "mL"),
         _ => return None,
     })
 }
@@ -90,6 +152,7 @@ fn metric_spec(name: &str) -> Option<(&'static str, &'static str, Agg)> {
 fn convert(key: &str, v: f64, from: &str) -> Option<f64> {
     let u = from.trim().to_ascii_lowercase();
     let energy = |v: f64| match u.as_str() {
+        // HealthKit's "Cal" is the food calorie, i.e. kcal.
         "kcal" | "cal" | "" => Some(v),
         "kj" => Some(v / 4.184),
         _ => None,
@@ -108,7 +171,8 @@ fn convert(key: &str, v: f64, from: &str) -> Option<f64> {
             "st" => Some(v * 6.350_293_18),
             _ => None,
         },
-        k if k == metric::BODY_FAT_PCT => Some(if v <= 1.0 { v * 100.0 } else { v }),
+        // HealthKit stores body fat as a fraction; HAE may export either form. <1 can only be a fraction.
+        k if k == metric::BODY_FAT_PCT => Some(if v < 1.0 { v * 100.0 } else { v }),
         k if k == metric::PROTEIN_G
             || k == metric::CARBS_G
             || k == metric::FAT_G
@@ -132,8 +196,17 @@ fn convert(key: &str, v: f64, from: &str) -> Option<f64> {
     }
 }
 
+/// Plausible heart rate, bpm.
+fn plausible_hr(v: f64) -> bool {
+    (25.0..=250.0).contains(&v)
+}
+
 fn num(o: &Map<String, Value>, k: &str) -> Option<f64> {
     o.get(k).and_then(Value::as_f64)
+}
+
+fn date_of(o: &Map<String, Value>, k: &str) -> Option<DateTime<FixedOffset>> {
+    o.get(k).and_then(Value::as_str).and_then(parse_date)
 }
 
 fn source_name(o: &Map<String, Value>) -> String {
@@ -143,71 +216,87 @@ fn source_name(o: &Map<String, Value>) -> String {
         .to_string()
 }
 
-#[derive(Default)]
-struct Acc {
-    sum: f64,
-    n: usize,
-    last: f64,
+fn point(
+    key: &str,
+    unit: &str,
+    app: String,
+    day: NaiveDate,
+    start: DateTime<Utc>,
+    end: Option<DateTime<Utc>>,
+    value: f64,
+) -> MetricPoint {
+    MetricPoint {
+        source: Source::AppleHealth,
+        metric: key.to_string(),
+        source_app: app,
+        date_local: day,
+        start_utc: start,
+        end_utc: end,
+        value,
+        unit: unit.to_string(),
+    }
 }
 
 pub fn parse_export(body: &[u8]) -> Result<HaeParsed, HaeError> {
     let export: Export = serde_json::from_slice(body)?;
     let mut out = HaeParsed::default();
-    let mut acc: BTreeMap<(NaiveDate, &'static str, String), (Acc, Agg, &'static str)> =
-        BTreeMap::new();
 
     for m in &export.data.metrics {
-        if m.name == "sleep_analysis" {
-            parse_sleep(m, &mut out);
-            continue;
-        }
-        let Some((key, unit, agg)) = metric_spec(&m.name) else {
-            out.skipped_metrics.push(m.name.clone());
+        let Some(mo) = m.as_object() else {
+            out.bad_points += 1;
             continue;
         };
-        for p in &m.data {
+        let name = mo.get("name").and_then(Value::as_str).unwrap_or("");
+        let units = mo.get("units").and_then(Value::as_str).unwrap_or("");
+        let data = mo
+            .get("data")
+            .and_then(Value::as_array)
+            .map(Vec::as_slice)
+            .unwrap_or(&[]);
+        if name == "sleep_analysis" {
+            parse_sleep(data, &mut out);
+            continue;
+        }
+        let Some((key, unit)) = metric_spec(name) else {
+            out.skipped_metrics.push(name.to_string());
+            continue;
+        };
+        for p in data {
             let Some(o) = p.as_object() else {
                 out.bad_points += 1;
                 continue;
             };
-            let (Some(date), Some(q)) = (
-                o.get("date").and_then(Value::as_str).and_then(parse_date),
-                num(o, "qty"),
-            ) else {
+            let (Some(date), Some(q)) = (date_of(o, "date"), num(o, "qty")) else {
                 out.bad_points += 1;
                 continue;
             };
-            let units = o.get("units").and_then(Value::as_str).unwrap_or(&m.units);
-            let Some(v) = convert(key, q, units) else {
+            let units = o.get("units").and_then(Value::as_str).unwrap_or(units);
+            let v = convert(key, q, units).filter(|v| v.is_finite() && *v >= 0.0);
+            let v = match v {
+                Some(v) if key == metric::RESTING_HR && !plausible_hr(v) => None,
+                v => v,
+            };
+            let Some(v) = v else {
                 out.bad_points += 1;
                 continue;
             };
-            let e = acc
-                .entry((date.date_naive(), key, source_name(o)))
-                .or_insert_with(|| (Acc::default(), agg, unit));
-            e.0.sum += v;
-            e.0.n += 1;
-            e.0.last = v;
+            out.points.push(point(
+                key,
+                unit,
+                source_name(o),
+                date.date_naive(),
+                date.with_timezone(&Utc),
+                None,
+                v,
+            ));
         }
-    }
-    for ((date, key, app), (a, agg, unit)) in acc {
-        let value = match agg {
-            Agg::Sum => a.sum,
-            Agg::Mean => a.sum / a.n as f64,
-            Agg::Last => a.last,
-        };
-        out.daily.push(DailyMetric {
-            date_local: date,
-            source: Source::AppleHealth,
-            metric: key.to_string(),
-            value,
-            unit: unit.to_string(),
-            source_app: app,
-        });
     }
 
     for w in &export.data.workouts {
         match serde_json::from_value::<Workout>(w.clone()) {
+            Ok(wk) if wk.id.is_none() => out
+                .skipped_workouts
+                .push("workout without id (export version 1?) — use Export Version 2".into()),
             Ok(wk) => match parse_workout(&wk, w) {
                 Some(p) => out.workouts.push(p),
                 None => out.bad_points += 1,
@@ -215,119 +304,147 @@ pub fn parse_export(body: &[u8]) -> Result<HaeParsed, HaeError> {
             Err(_) => out.bad_points += 1,
         }
     }
-    out.daily.sort_by(|a, b| {
-        (a.date_local, &a.metric, &a.source_app).cmp(&(b.date_local, &b.metric, &b.source_app))
+    out.points.sort_by(|a, b| {
+        (a.date_local, &a.metric, &a.source_app, a.start_utc).cmp(&(
+            b.date_local,
+            &b.metric,
+            &b.source_app,
+            b.start_utc,
+        ))
     });
     Ok(out)
 }
 
-/// Sleep: summarized (`totalSleep` hours per day) or per-segment (`value` + `qty` hours).
-/// Segments are attributed to the local date the segment *ends* (the wake-up day).
-fn parse_sleep(m: &Metric, out: &mut HaeParsed) {
-    let mut per_day: BTreeMap<(NaiveDate, String), f64> = BTreeMap::new();
-    for p in &m.data {
+/// Sleep: summarized (`totalSleep` hours per night) or per-segment (`value` + `qty` hours).
+/// A night counts towards the local date it *ends* on (the wake-up day). Only asleep stages count.
+fn parse_sleep(data: &[Value], out: &mut HaeParsed) {
+    for p in data {
         let Some(o) = p.as_object() else {
             out.bad_points += 1;
             continue;
         };
         let app = source_name(o);
         if let Some(total_h) = num(o, "totalSleep") {
-            // summarized: `date` is the day; prefer sleepEnd's date when present
-            let date = o
-                .get("sleepEnd")
-                .or_else(|| o.get("date"))
-                .and_then(Value::as_str)
-                .and_then(parse_date);
-            match date {
-                Some(d) => *per_day.entry((d.date_naive(), app)).or_insert(0.0) += total_h * 3600.0,
-                None => out.bad_points += 1,
+            let end = date_of(o, "sleepEnd").or_else(|| date_of(o, "date"));
+            let start = date_of(o, "sleepStart")
+                .or_else(|| date_of(o, "date"))
+                .or(end);
+            match (start, end) {
+                (Some(s), Some(e)) if total_h.is_finite() && (0.0..=24.0).contains(&total_h) => {
+                    out.points.push(point(
+                        metric::SLEEP_S,
+                        "s",
+                        app,
+                        e.date_naive(),
+                        s.with_timezone(&Utc),
+                        None,
+                        total_h * 3600.0,
+                    ))
+                }
+                _ => out.bad_points += 1,
             }
         } else if let (Some(stage), Some(h)) =
             (o.get("value").and_then(Value::as_str), num(o, "qty"))
         {
-            let asleep = matches!(stage, "Core" | "Deep" | "REM" | "Asleep");
-            let end = o
-                .get("end")
-                .or_else(|| o.get("endDate"))
-                .and_then(Value::as_str)
-                .and_then(parse_date);
-            match end {
-                Some(e) if asleep => {
-                    *per_day.entry((e.date_naive(), app)).or_insert(0.0) += h * 3600.0
+            let asleep = matches!(stage, "Core" | "Deep" | "REM" | "Asleep" | "Unspecified");
+            let start = date_of(o, "start").or_else(|| date_of(o, "startDate"));
+            let end = date_of(o, "end").or_else(|| date_of(o, "endDate"));
+            match (start, end) {
+                (Some(s), Some(e)) if asleep && h.is_finite() && (0.0..=24.0).contains(&h) => {
+                    out.points.push(point(
+                        metric::SLEEP_S,
+                        "s",
+                        app,
+                        e.date_naive(),
+                        s.with_timezone(&Utc),
+                        Some(e.with_timezone(&Utc)),
+                        h * 3600.0,
+                    ))
                 }
-                Some(_) => {}
-                None => out.bad_points += 1,
+                (Some(_), Some(_)) if !asleep => {}
+                _ => out.bad_points += 1,
             }
         } else {
             out.bad_points += 1;
         }
     }
-    for ((date, app), secs) in per_day {
-        out.daily.push(DailyMetric {
-            date_local: date,
-            source: Source::AppleHealth,
-            metric: metric::SLEEP_S.into(),
-            value: secs,
-            unit: "s".into(),
-            source_app: app,
-        });
-    }
 }
 
 fn distance_m(q: &Qty) -> Option<f64> {
-    match q.units.trim().to_ascii_lowercase().as_str() {
-        "m" => Some(q.qty),
-        "km" => Some(q.qty * 1000.0),
-        "mi" => Some(q.qty * 1609.344),
-        "yd" => Some(q.qty * 0.9144),
-        "ft" => Some(q.qty * 0.3048),
-        _ => None,
-    }
+    let v = q.value()?;
+    let m = match q.units.trim().to_ascii_lowercase().as_str() {
+        "m" => v,
+        "km" => v * 1000.0,
+        "mi" => v * 1609.344,
+        "yd" => v * 0.9144,
+        "ft" => v * 0.3048,
+        _ => return None,
+    };
+    (m > 0.0).then_some(m)
 }
 
+/// Apple active energy is metabolic energy; stored as kJ.
 fn energy_kj(q: &Qty) -> Option<f64> {
-    match q.units.trim().to_ascii_lowercase().as_str() {
-        "kcal" | "cal" => Some(q.qty * 4.184),
-        "kj" => Some(q.qty),
-        _ => None,
-    }
+    let v = q.value()?;
+    let kj = match q.units.trim().to_ascii_lowercase().as_str() {
+        "kcal" | "cal" => v * 4.184,
+        "kj" => v,
+        _ => return None,
+    };
+    (kj >= 0.0).then_some(kj)
+}
+
+/// HAE groups workout HR by clock minute, so the first sample can be stamped up to a minute before
+/// `start`; such samples are moved to offset 0 instead of dropped.
+const EARLY_SAMPLE_S: f64 = 60.0;
+
+fn hr_samples(data: Option<&Value>, start_utc: DateTime<Utc>, elapsed: f64) -> Vec<(f64, f64)> {
+    let Some(points) = data.and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    points
+        .iter()
+        .filter_map(|p| {
+            let o = p.as_object()?;
+            let t = date_of(o, "date")?.with_timezone(&Utc);
+            let bpm = num(o, "Avg")
+                .or_else(|| num(o, "qty"))
+                .filter(|v| plausible_hr(*v))?;
+            let off = (t - start_utc).num_milliseconds() as f64 / 1000.0;
+            if (-EARLY_SAMPLE_S..0.0).contains(&off) {
+                return Some((0.0, bpm));
+            }
+            (off >= 0.0 && off <= elapsed).then_some((off, bpm))
+        })
+        .collect()
 }
 
 fn parse_workout(w: &Workout, raw_json: &Value) -> Option<ParsedWorkout> {
-    let start = parse_date(&w.start)?;
-    let end = parse_date(&w.end)?;
+    let start = parse_date(w.start.as_deref()?)?;
+    let end = parse_date(w.end.as_deref()?)?;
     if end <= start {
         return None;
     }
+    let name = w.name.clone().unwrap_or_default();
     let start_utc: DateTime<Utc> = start.with_timezone(&Utc);
     let end_utc: DateTime<Utc> = end.with_timezone(&Utc);
-    let elapsed = (end_utc - start_utc).num_seconds() as f64;
+    let elapsed = (end_utc - start_utc).num_milliseconds() as f64 / 1000.0;
     let source_app = match &w.source {
         Some(Value::Object(o)) => o.get("name").and_then(Value::as_str).map(str::to_string),
         Some(Value::String(s)) => Some(s.clone()),
         _ => None,
     };
     let hr = w.heart_rate.as_ref();
-    let avg_hr = w
-        .avg_heart_rate
-        .as_ref()
-        .or(hr.and_then(|h| h.avg.as_ref()))
-        .map(|q| q.qty);
-    let max_hr = w
-        .max_heart_rate
-        .as_ref()
-        .or(hr.and_then(|h| h.max.as_ref()))
-        .map(|q| q.qty);
-    let hr_samples: Vec<(f64, f64)> = w
-        .heart_rate_data
-        .iter()
-        .filter_map(|p| {
-            let t = parse_date(&p.date)?.with_timezone(&Utc);
-            let bpm = p.avg.or(p.qty)?;
-            let off = (t - start_utc).num_milliseconds() as f64 / 1000.0;
-            (off >= 0.0 && off <= elapsed && bpm > 0.0).then_some((off, bpm))
-        })
-        .collect();
+    let pick = |direct: &Option<Qty>, nested: Option<&Qty>| {
+        direct
+            .as_ref()
+            .and_then(Qty::value)
+            .or(nested.and_then(Qty::value))
+            .filter(|v| plausible_hr(*v))
+    };
+    let avg_hr = pick(&w.avg_heart_rate, hr.and_then(|h| h.avg.as_ref()));
+    let max_hr = pick(&w.max_heart_rate, hr.and_then(|h| h.max.as_ref()));
+    let hr_samples = hr_samples(w.heart_rate_data.as_ref(), start_utc, elapsed);
     let hr_detail = if hr_samples.len() >= 2 {
         HrDetail::Samples
     } else if avg_hr.is_some() {
@@ -335,6 +452,11 @@ fn parse_workout(w: &Workout, raw_json: &Value) -> Option<ParsedWorkout> {
     } else {
         HrDetail::None
     };
+    let moving_s = w
+        .duration
+        .as_ref()
+        .and_then(Value::as_f64)
+        .filter(|d| d.is_finite() && *d > 0.0);
     // Drop bulky route data from the stored payload.
     let mut payload = raw_json.clone();
     if let Some(o) = payload.as_object_mut() {
@@ -343,17 +465,13 @@ fn parse_workout(w: &Workout, raw_json: &Value) -> Option<ParsedWorkout> {
     Some(ParsedWorkout {
         raw: RawActivity {
             source: Source::AppleHealth,
-            source_id: w.id.clone(),
+            source_id: w.id.clone()?,
             start_utc,
             end_utc,
-            sport_raw: w.name.clone(),
-            sport_family: sport_family(Source::AppleHealth, &w.name),
-            distance_m: w
-                .distance
-                .as_ref()
-                .and_then(distance_m)
-                .filter(|d| *d > 0.0),
-            moving_s: w.duration.filter(|d| *d > 0.0),
+            sport_family: sport_family(Source::AppleHealth, &name),
+            sport_raw: name,
+            distance_m: w.distance.as_ref().and_then(distance_m),
+            moving_s,
             elapsed_s: Some(elapsed),
             avg_hr,
             max_hr,
@@ -400,7 +518,7 @@ mod tests {
     fn not_hae() {
         assert!(parse_export(b"{\"nope\":1}").is_err());
         let empty = parse_export(br#"{"data":{}}"#).unwrap();
-        assert!(empty.daily.is_empty() && empty.workouts.is_empty());
+        assert!(empty.points.is_empty() && empty.workouts.is_empty());
     }
 
     #[test]
@@ -416,7 +534,7 @@ mod tests {
           {"name":"blood_pressure","units":"mmHg","data":[]}]}}"#;
         let p = parse_export(body).unwrap();
         let get = |k: &str, app: &str| {
-            p.daily
+            p.daily()
                 .iter()
                 .find(|m| m.metric == k && m.source_app == app)
                 .map(|m| m.value)
@@ -435,11 +553,64 @@ mod tests {
           {"start":"2026-12-02 01:30:00 -0800","end":"2026-12-02 03:00:00 -0800","qty":1.5,"value":"Deep","source":"Apple Watch"},
           {"start":"2026-12-01 22:30:00 -0800","end":"2026-12-02 06:00:00 -0800","qty":7.5,"value":"In Bed","source":"Apple Watch"}]}]}}"#;
         let p = parse_export(body).unwrap();
-        assert_eq!(p.daily.len(), 1);
+        assert_eq!(p.daily().len(), 1);
         assert_eq!(
-            p.daily[0].date_local,
+            p.daily()[0].date_local,
             NaiveDate::from_ymd_opt(2026, 12, 2).unwrap()
         );
-        assert_eq!(p.daily[0].value, 3.5 * 3600.0);
+        assert_eq!(p.daily()[0].value, 3.5 * 3600.0);
+    }
+
+    #[test]
+    fn last_is_latest_timestamp_not_array_order() {
+        let body = br#"{"data":{"metrics":[{"name":"weight_body_mass","units":"kg","data":[
+          {"date":"2026-12-01 20:00:00 -0800","qty":81,"source":"Scale"},
+          {"date":"2026-12-01 07:00:00 -0800","qty":80,"source":"Scale"}]}]}}"#;
+        assert_eq!(parse_export(body).unwrap().daily()[0].value, 81.0);
+    }
+
+    #[test]
+    fn impossible_values_are_bad_points() {
+        let body = br#"{"data":{"metrics":[
+          {"name":"step_count","units":"count","data":[{"date":"2026-12-01 08:00:00 -0800","qty":-5000}]},
+          {"name":"resting_heart_rate","units":"count/min","data":[{"date":"2026-12-01 08:00:00 -0800","qty":0}]},
+          {"name":"protein","units":"g","data":{}},
+          42],
+          "workouts":[{"id":"w","name":"Outdoor Run","start":"2026-12-01 07:00:00 -0800","end":"2026-12-01 07:30:00 -0800",
+            "activeEnergyBurned":{"qty":-100,"units":"kcal"},"avgHeartRate":{"qty":-1,"units":"bpm"},
+            "maxHeartRate":{"units":"bpm"},"distance":{"units":"km"},
+            "heartRateData":[{"Avg":150},{"date":"2026-12-01 06:59:30 -0800","Avg":120},{"date":"2026-12-01 07:10:00 -0800","Avg":140}]},
+            {"name":"Running","start":"2026-12-01 07:00:00 -0800","end":"2026-12-01 07:30:00 -0800"}]}}"#;
+        let p = parse_export(body).unwrap();
+        assert!(p.points.is_empty());
+        assert_eq!(
+            p.bad_points, 3,
+            "negative steps, 0 bpm RHR, non-object metric"
+        );
+        assert_eq!(
+            p.workouts.len(),
+            1,
+            "odd optional fields don't drop the workout"
+        );
+        let w = &p.workouts[0];
+        assert_eq!(
+            (w.raw.kj, w.raw.avg_hr, w.raw.max_hr, w.raw.distance_m),
+            (None, None, None, None)
+        );
+        // Undated sample skipped; the one 30 s before start is clamped to 0.
+        assert_eq!(w.hr_samples, vec![(0.0, 120.0), (600.0, 140.0)]);
+        assert_eq!(
+            p.skipped_workouts.len(),
+            1,
+            "v1 workout without id is reported"
+        );
+    }
+
+    #[test]
+    fn json_error_does_not_echo_payload() {
+        let e = parse_export(br#"{"data":{"metrics":"SECRET-FOOD"}}"#)
+            .unwrap_err()
+            .to_string();
+        assert!(!e.contains("SECRET"), "{e}");
     }
 }

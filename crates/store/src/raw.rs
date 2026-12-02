@@ -46,6 +46,20 @@ impl Store {
     /// Insert or update a raw activity on `(source, source_id)`. Returns the row id (stable across updates).
     /// Zone times are replaced when `raw.zone_time` is `Some`, and kept otherwise.
     pub async fn upsert_raw_activity(&self, raw: &RawActivity, payload_json: &str) -> Result<i64> {
+        self.upsert_raw_activity_with_stream::<()>(raw, payload_json, None)
+            .await
+    }
+
+    /// [`Store::upsert_raw_activity`] plus a gzip-JSON stream for it, in one transaction.
+    pub async fn upsert_raw_activity_with_stream<T: serde::Serialize>(
+        &self,
+        raw: &RawActivity,
+        payload_json: &str,
+        stream: Option<(&str, &T)>,
+    ) -> Result<i64> {
+        let blob = stream
+            .map(|(k, v)| gzip_json(v).map(|b| (k, b)))
+            .transpose()?;
         let mut tx = self.write_tx().await?;
         let source = raw.source.as_str();
         let start = ts(raw.start_utc);
@@ -89,6 +103,17 @@ impl Store {
         .await?;
         if let Some(zt) = &raw.zone_time {
             write_zone_time(&mut tx, id, zt).await?;
+        }
+        if let Some((kind, blob)) = blob {
+            sqlx::query!(
+                "INSERT INTO raw_stream (raw_activity_id, kind, data_blob) VALUES (?, ?, ?)
+                 ON CONFLICT (raw_activity_id, kind) DO UPDATE SET data_blob = excluded.data_blob",
+                id,
+                kind,
+                blob
+            )
+            .execute(&mut *tx)
+            .await?;
         }
         tx.commit().await?;
         Ok(id)
@@ -211,11 +236,7 @@ impl Store {
         kind: &str,
         value: &T,
     ) -> Result<()> {
-        use std::io::Write;
-        let json = serde_json::to_vec(value)?;
-        let mut enc = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
-        enc.write_all(&json).map_err(StoreError::Io)?;
-        let blob = enc.finish().map_err(StoreError::Io)?;
+        let blob = gzip_json(value)?;
         self.put_stream(raw_id, kind, &blob).await
     }
 
@@ -267,6 +288,14 @@ impl Store {
         .await?;
         Ok(rows.into_iter().map(|r| (r.id, r.source_id)).collect())
     }
+}
+
+fn gzip_json<T: serde::Serialize>(value: &T) -> Result<Vec<u8>> {
+    use std::io::Write;
+    let json = serde_json::to_vec(value)?;
+    let mut enc = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+    enc.write_all(&json).map_err(StoreError::Io)?;
+    enc.finish().map_err(StoreError::Io)
 }
 
 async fn write_zone_time(

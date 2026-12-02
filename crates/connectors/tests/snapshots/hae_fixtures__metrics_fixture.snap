@@ -1,237 +1,237 @@
 ---
-source: tests/hae_fixtures.rs
-expression: p
+source: crates/connectors/tests/hae_fixtures.rs
+expression: "serde_json::json!({\n    \"daily\": p.daily(), \"points\": p.points.len(), \"skipped_metrics\":\n    p.skipped_metrics, \"bad_points\": p.bad_points,\n})"
 ---
 {
+  "bad_points": 0,
   "daily": [
     {
       "date_local": "2026-11-30",
-      "source": "apple_health",
       "metric": "active_energy_kcal",
-      "value": 712.4,
+      "source": "apple_health",
+      "source_app": "Apple Watch",
       "unit": "kcal",
-      "source_app": "Apple Watch"
+      "value": 712.4
     },
     {
       "date_local": "2026-11-30",
-      "source": "apple_health",
       "metric": "basal_energy_kcal",
-      "value": 1712.0,
+      "source": "apple_health",
+      "source_app": "Apple Watch",
       "unit": "kcal",
-      "source_app": "Apple Watch"
+      "value": 1712.0
     },
     {
       "date_local": "2026-11-30",
-      "source": "apple_health",
       "metric": "body_fat_pct",
-      "value": 15.2,
+      "source": "apple_health",
+      "source_app": "MacroFactor",
       "unit": "%",
-      "source_app": "MacroFactor"
+      "value": 15.2
     },
     {
       "date_local": "2026-11-30",
-      "source": "apple_health",
       "metric": "carbs_g",
-      "value": 310.0,
+      "source": "apple_health",
+      "source_app": "MacroFactor",
       "unit": "g",
-      "source_app": "MacroFactor"
+      "value": 310.0
     },
     {
       "date_local": "2026-11-30",
-      "source": "apple_health",
       "metric": "dietary_energy_kcal",
-      "value": 2650.0,
+      "source": "apple_health",
+      "source_app": "MacroFactor",
       "unit": "kcal",
-      "source_app": "MacroFactor"
+      "value": 2650.0
     },
     {
       "date_local": "2026-11-30",
-      "source": "apple_health",
       "metric": "fat_g",
-      "value": 78.0,
+      "source": "apple_health",
+      "source_app": "MacroFactor",
       "unit": "g",
-      "source_app": "MacroFactor"
+      "value": 78.0
     },
     {
       "date_local": "2026-11-30",
-      "source": "apple_health",
       "metric": "fiber_g",
-      "value": 38.0,
+      "source": "apple_health",
+      "source_app": "MacroFactor",
       "unit": "g",
-      "source_app": "MacroFactor"
+      "value": 38.0
     },
     {
       "date_local": "2026-11-30",
-      "source": "apple_health",
       "metric": "hrv_ms",
-      "value": 62.3,
+      "source": "apple_health",
+      "source_app": "Apple Watch",
       "unit": "ms",
-      "source_app": "Apple Watch"
+      "value": 62.3
     },
     {
       "date_local": "2026-11-30",
-      "source": "apple_health",
       "metric": "protein_g",
-      "value": 168.0,
+      "source": "apple_health",
+      "source_app": "MacroFactor",
       "unit": "g",
-      "source_app": "MacroFactor"
+      "value": 168.0
     },
     {
       "date_local": "2026-11-30",
-      "source": "apple_health",
       "metric": "resting_hr",
-      "value": 49.0,
+      "source": "apple_health",
+      "source_app": "Apple Watch",
       "unit": "bpm",
-      "source_app": "Apple Watch"
+      "value": 49.0
     },
     {
       "date_local": "2026-11-30",
-      "source": "apple_health",
       "metric": "steps",
-      "value": 12034.0,
+      "source": "apple_health",
+      "source_app": "iPhone",
       "unit": "count",
-      "source_app": "iPhone"
+      "value": 12034.0
     },
     {
       "date_local": "2026-11-30",
-      "source": "apple_health",
       "metric": "vo2_max",
-      "value": 51.2,
+      "source": "apple_health",
+      "source_app": "Apple Watch",
       "unit": "ml/kg/min",
-      "source_app": "Apple Watch"
+      "value": 51.2
     },
     {
       "date_local": "2026-11-30",
-      "source": "apple_health",
       "metric": "water_ml",
-      "value": 2500.0,
+      "source": "apple_health",
+      "source_app": "MacroFactor",
       "unit": "mL",
-      "source_app": "MacroFactor"
+      "value": 2500.0
     },
     {
       "date_local": "2026-11-30",
-      "source": "apple_health",
       "metric": "weight_kg",
-      "value": 78.4,
+      "source": "apple_health",
+      "source_app": "MacroFactor",
       "unit": "kg",
-      "source_app": "MacroFactor"
+      "value": 78.4
     },
     {
       "date_local": "2026-12-01",
-      "source": "apple_health",
       "metric": "active_energy_kcal",
-      "value": 455.0,
+      "source": "apple_health",
+      "source_app": "Apple Watch",
       "unit": "kcal",
-      "source_app": "Apple Watch"
+      "value": 455.0
     },
     {
       "date_local": "2026-12-01",
-      "source": "apple_health",
       "metric": "active_energy_kcal",
-      "value": 380.0,
+      "source": "apple_health",
+      "source_app": "WHOOP",
       "unit": "kcal",
-      "source_app": "WHOOP"
+      "value": 380.0
     },
     {
       "date_local": "2026-12-01",
-      "source": "apple_health",
       "metric": "basal_energy_kcal",
-      "value": 1698.5,
+      "source": "apple_health",
+      "source_app": "Apple Watch",
       "unit": "kcal",
-      "source_app": "Apple Watch"
+      "value": 1698.5
     },
     {
       "date_local": "2026-12-01",
-      "source": "apple_health",
       "metric": "carbs_g",
-      "value": 270.0,
+      "source": "apple_health",
+      "source_app": "MacroFactor",
       "unit": "g",
-      "source_app": "MacroFactor"
+      "value": 270.0
     },
     {
       "date_local": "2026-12-01",
-      "source": "apple_health",
       "metric": "dietary_energy_kcal",
-      "value": 2410.0,
+      "source": "apple_health",
+      "source_app": "MacroFactor",
       "unit": "kcal",
-      "source_app": "MacroFactor"
+      "value": 2410.0
     },
     {
       "date_local": "2026-12-01",
-      "source": "apple_health",
       "metric": "fat_g",
-      "value": 74.0,
+      "source": "apple_health",
+      "source_app": "MacroFactor",
       "unit": "g",
-      "source_app": "MacroFactor"
+      "value": 74.0
     },
     {
       "date_local": "2026-12-01",
-      "source": "apple_health",
       "metric": "fiber_g",
-      "value": 31.0,
+      "source": "apple_health",
+      "source_app": "MacroFactor",
       "unit": "g",
-      "source_app": "MacroFactor"
+      "value": 31.0
     },
     {
       "date_local": "2026-12-01",
-      "source": "apple_health",
       "metric": "hrv_ms",
-      "value": 58.1,
+      "source": "apple_health",
+      "source_app": "Apple Watch",
       "unit": "ms",
-      "source_app": "Apple Watch"
+      "value": 58.1
     },
     {
       "date_local": "2026-12-01",
-      "source": "apple_health",
       "metric": "protein_g",
-      "value": 155.5,
+      "source": "apple_health",
+      "source_app": "MacroFactor",
       "unit": "g",
-      "source_app": "MacroFactor"
+      "value": 155.5
     },
     {
       "date_local": "2026-12-01",
-      "source": "apple_health",
       "metric": "resting_hr",
-      "value": 51.0,
+      "source": "apple_health",
+      "source_app": "Apple Watch",
       "unit": "bpm",
-      "source_app": "Apple Watch"
+      "value": 51.0
     },
     {
       "date_local": "2026-12-01",
-      "source": "apple_health",
       "metric": "resting_hr",
-      "value": 50.0,
+      "source": "apple_health",
+      "source_app": "WHOOP",
       "unit": "bpm",
-      "source_app": "WHOOP"
+      "value": 50.0
     },
     {
       "date_local": "2026-12-01",
-      "source": "apple_health",
       "metric": "sleep_s",
-      "value": 26712.0,
+      "source": "apple_health",
+      "source_app": "Apple Watch",
       "unit": "s",
-      "source_app": "Apple Watch"
+      "value": 26712.0
     },
     {
       "date_local": "2026-12-01",
-      "source": "apple_health",
       "metric": "steps",
-      "value": 8450.0,
+      "source": "apple_health",
+      "source_app": "iPhone",
       "unit": "count",
-      "source_app": "iPhone"
+      "value": 8450.0
     },
     {
       "date_local": "2026-12-01",
-      "source": "apple_health",
       "metric": "weight_kg",
-      "value": 78.1,
+      "source": "apple_health",
+      "source_app": "MacroFactor",
       "unit": "kg",
-      "source_app": "MacroFactor"
+      "value": 78.1
     }
   ],
-  "workouts": [],
+  "points": 28,
   "skipped_metrics": [
     "heart_rate"
-  ],
-  "bad_points": 0
+  ]
 }

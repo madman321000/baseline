@@ -1,25 +1,46 @@
 //! `POST /hae/ingest` — Health Auto Export receiver.
 
+use std::sync::Arc;
+
 use axum::body::Bytes;
-use axum::extract::{DefaultBodyLimit, State};
+use axum::extract::{DefaultBodyLimit, Request, State};
 use axum::http::{HeaderMap, StatusCode};
+use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use baseline_connectors::hae::{parse_export, HaeParsed};
 use baseline_core::model::Source;
 use baseline_store::IngestLogEntry;
-use chrono::{DateTime, Duration, NaiveTime, Utc};
+use chrono::{DateTime, Utc};
 use serde_json::json;
+use tokio::sync::Semaphore;
 
 use crate::{ct_eq, ServerEvent, ServerState, MAX_BODY_BYTES, TOKEN_HEADER};
 
 /// Stream kind under which a HAE workout's HR samples are stored (gzip JSON `[(t_s, bpm)]`).
 pub const HR_SAMPLES_STREAM: &str = "hr_samples";
+/// Requests processed at once; more get 503 (HAE retries). Bounds memory: each may buffer a large body.
+pub const MAX_CONCURRENT_INGESTS: usize = 2;
+
+#[derive(Clone)]
+struct Gate {
+    state: ServerState,
+    slots: Arc<Semaphore>,
+}
 
 pub fn router(state: ServerState) -> Router {
+    let gate = Gate {
+        state: state.clone(),
+        slots: Arc::new(Semaphore::new(MAX_CONCURRENT_INGESTS)),
+    };
     Router::new()
-        .route("/hae/ingest", post(ingest))
+        .route(
+            "/hae/ingest",
+            // The token is checked before the body is read, so unauthenticated clients on the LAN
+            // can't make us buffer large bodies.
+            post(ingest).route_layer(middleware::from_fn_with_state(gate, guard)),
+        )
         .route("/health", get(|| async { "ok" }))
         .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
         .with_state(state)
@@ -36,20 +57,39 @@ fn authorized(state: &ServerState, headers: &HeaderMap) -> bool {
     !expected.is_empty() && ct_eq(got, expected.as_bytes())
 }
 
-fn err(status: StatusCode, msg: impl Into<String>) -> Response {
-    (status, Json(json!({ "ok": false, "error": msg.into() }))).into_response()
-}
-
-async fn ingest(State(state): State<ServerState>, headers: HeaderMap, body: Bytes) -> Response {
-    if !authorized(&state, &headers) {
+async fn guard(State(g): State<Gate>, req: Request, next: Next) -> Response {
+    if !authorized(&g.state, req.headers()) {
         tracing::warn!("HAE ingest rejected: missing or wrong {TOKEN_HEADER}");
         return err(
             StatusCode::UNAUTHORIZED,
             format!("missing or wrong {TOKEN_HEADER} header"),
         );
     }
+    let Ok(_permit) = g.slots.try_acquire() else {
+        return err(StatusCode::SERVICE_UNAVAILABLE, "busy; retry shortly");
+    };
+    next.run(req).await
+}
+
+fn err(status: StatusCode, msg: impl Into<String>) -> Response {
+    (status, Json(json!({ "ok": false, "error": msg.into() }))).into_response()
+}
+
+/// HAE's "Since Last Sync" range sends partial days with Summarize on; per-day totals would then be
+/// replaced by partial sums. Warn (we can't tell partial from complete summarized days).
+fn settings_warning(headers: &HeaderMap) -> Option<String> {
+    let period = headers.get("automation-period")?.to_str().ok()?;
+    period.to_ascii_lowercase().contains("since").then(|| {
+        "automation date range looks like 'Since Last Sync': use 'Default' or 'Previous 7 Days' so each \
+         summarized day arrives complete"
+            .to_string()
+    })
+}
+
+async fn ingest(State(state): State<ServerState>, headers: HeaderMap, body: Bytes) -> Response {
     let bytes = body.len() as i64;
     let received_at = Utc::now();
+    let warning = settings_warning(&headers);
     // Parsing a large historical export is CPU-bound: keep it off the async workers.
     let parsed = match tokio::task::spawn_blocking(move || parse_export(&body)).await {
         Ok(Ok(p)) => p,
@@ -68,31 +108,37 @@ async fn ingest(State(state): State<ServerState>, headers: HeaderMap, body: Byte
         }
         Err(e) => return err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
     };
-    match store_parsed(&state, &parsed).await {
-        Ok(()) => {}
-        Err(e) => {
-            tracing::error!("HAE ingest store error: {e}");
-            log(
-                &state,
-                received_at,
-                bytes,
-                0,
-                0,
-                "error",
-                Some(e.to_string()),
-            )
-            .await;
-            return err(StatusCode::INTERNAL_SERVER_ERROR, "could not store data");
-        }
-    }
-    let (metrics, workouts) = (parsed.daily.len(), parsed.workouts.len());
-    let detail = (parsed.bad_points > 0 || !parsed.skipped_metrics.is_empty()).then(|| {
-        format!(
-            "{} unparseable points; skipped metrics: {}",
-            parsed.bad_points,
-            parsed.skipped_metrics.join(", ")
+    if let Err(e) = store_parsed(&state, &parsed).await {
+        tracing::error!("HAE ingest store error: {e}");
+        log(
+            &state,
+            received_at,
+            bytes,
+            0,
+            0,
+            "error",
+            Some("database write failed".into()),
         )
-    });
+        .await;
+        return err(StatusCode::INTERNAL_SERVER_ERROR, "could not store data");
+    }
+    let (metrics, workouts) = (parsed.points.len(), parsed.workouts.len());
+    let mut notes: Vec<String> = Vec::new();
+    if parsed.bad_points > 0 {
+        notes.push(format!(
+            "{} unparseable or impossible points",
+            parsed.bad_points
+        ));
+    }
+    if !parsed.skipped_metrics.is_empty() {
+        notes.push(format!(
+            "skipped metrics: {}",
+            parsed.skipped_metrics.join(", ")
+        ));
+    }
+    notes.extend(parsed.skipped_workouts.iter().cloned());
+    notes.extend(warning.iter().cloned());
+    let detail = (!notes.is_empty()).then(|| notes.join("; "));
     log(
         &state,
         received_at,
@@ -104,7 +150,7 @@ async fn ingest(State(state): State<ServerState>, headers: HeaderMap, body: Byte
     )
     .await;
     let event = ServerEvent::HaeIngested {
-        window: window(&parsed),
+        window: parsed.window(),
         metrics,
         workouts,
     };
@@ -120,24 +166,24 @@ async fn ingest(State(state): State<ServerState>, headers: HeaderMap, body: Byte
             "workouts": workouts,
             "bad_points": parsed.bad_points,
             "skipped_metrics": parsed.skipped_metrics,
+            "skipped_workouts": parsed.skipped_workouts,
+            "warning": warning,
         })),
     )
         .into_response()
 }
 
+/// Metric samples are stored individually and their days recomputed; workouts and their HR samples
+/// are written together. A re-sent workout without HR samples keeps the samples stored earlier
+/// (HR detail never downgrades, as for every source).
 async fn store_parsed(state: &ServerState, p: &HaeParsed) -> baseline_store::Result<()> {
-    state.store.upsert_daily_metrics(&p.daily).await?;
+    state.store.upsert_metric_points(&p.points).await?;
     for w in &p.workouts {
-        let id = state
+        let stream = (!w.hr_samples.is_empty()).then_some((HR_SAMPLES_STREAM, &w.hr_samples));
+        state
             .store
-            .upsert_raw_activity(&w.raw, &w.payload_json)
+            .upsert_raw_activity_with_stream(&w.raw, &w.payload_json, stream)
             .await?;
-        if !w.hr_samples.is_empty() {
-            state
-                .store
-                .put_stream_json(id, HR_SAMPLES_STREAM, &w.hr_samples)
-                .await?;
-        }
     }
     Ok(())
 }
@@ -162,25 +208,6 @@ async fn log(
     if let Err(e) = state.store.log_ingest(Source::AppleHealth, &e).await {
         tracing::warn!("could not write ingest log: {e}");
     }
-}
-
-/// UTC window covering every workout and every daily-metric date (dates widened by a day each side,
-/// since a local day can straddle two UTC days).
-fn window(p: &HaeParsed) -> Option<(DateTime<Utc>, DateTime<Utc>)> {
-    let mut lo: Option<DateTime<Utc>> = None;
-    let mut hi: Option<DateTime<Utc>> = None;
-    let mut add = |a: DateTime<Utc>, b: DateTime<Utc>| {
-        lo = Some(lo.map_or(a, |x| x.min(a)));
-        hi = Some(hi.map_or(b, |x| x.max(b)));
-    };
-    for w in &p.workouts {
-        add(w.raw.start_utc, w.raw.end_utc);
-    }
-    for m in &p.daily {
-        let midnight = m.date_local.and_time(NaiveTime::MIN).and_utc();
-        add(midnight - Duration::days(1), midnight + Duration::days(2));
-    }
-    lo.zip(hi)
 }
 
 #[cfg(test)]
@@ -313,6 +340,52 @@ mod tests {
             .unwrap();
         assert_eq!(last.status, "ok");
         assert!(last.detail.unwrap().contains("1 unparseable"));
+    }
+
+    fn steps(date: &str, qty: f64) -> Vec<u8> {
+        format!(
+            r#"{{"data":{{"metrics":[{{"name":"step_count","units":"count","data":[{{"date":"{date}","qty":{qty},"source":"iPhone"}}]}}]}}}}"#
+        )
+        .into_bytes()
+    }
+
+    #[tokio::test]
+    async fn samples_of_one_day_across_requests_add_up() {
+        let (s, _rx) = state("secret").await;
+        let app = router(s.clone());
+        for body in [
+            steps("2026-12-01 08:00:00 -0800", 1000.0),
+            steps("2026-12-01 14:00:00 -0800", 500.0),
+        ] {
+            let r = app
+                .clone()
+                .oneshot(req(Some("secret"), body))
+                .await
+                .unwrap();
+            assert_eq!(r.status(), StatusCode::OK);
+        }
+        // Re-sending the first sample doesn't double count.
+        app.clone()
+            .oneshot(req(
+                Some("secret"),
+                steps("2026-12-01 08:00:00 -0800", 1000.0),
+            ))
+            .await
+            .unwrap();
+        let d = chrono::NaiveDate::from_ymd_opt(2026, 12, 1).unwrap();
+        let v = s.store.daily_metrics("steps", d, d).await.unwrap();
+        assert_eq!(v.len(), 1);
+        assert_eq!(v[0].value, 1500.0);
+    }
+
+    #[tokio::test]
+    async fn since_last_sync_warns() {
+        let (s, _rx) = state("secret").await;
+        let mut r = req(Some("secret"), steps("2026-12-01 00:00:00 -0800", 1.0));
+        r.headers_mut()
+            .insert("automation-period", "Since Last Sync".parse().unwrap());
+        let body = body_string(router(s).oneshot(r).await.unwrap()).await;
+        assert!(body.contains("Since Last Sync"), "{body}");
     }
 
     #[tokio::test]

@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT start_utc, value FROM metric_point\n                 WHERE source = ? AND metric = ? AND source_app = ? AND date_local = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "start_utc",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "metric_point",
+            "name": "start_utc"
+          }
+        }
+      },
+      {
+        "name": "value",
+        "ordinal": 1,
+        "type_info": "Float",
+        "origin": {
+          "Table": {
+            "table": "metric_point",
+            "name": "value"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "113691624ade2f2ff707ccc9fb3345772b536e3c77a345a5a3c82d6e39f0f3a7"
+}

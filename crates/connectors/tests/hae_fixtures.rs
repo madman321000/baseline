@@ -12,7 +12,14 @@ fn fixture(name: &str) -> Vec<u8> {
 #[test]
 fn metrics_fixture() {
     let p = parse_export(&fixture("metrics.synthetic.json")).unwrap();
-    insta::assert_json_snapshot!(p);
+    // Per-day values this payload implies, plus what was skipped (points themselves are covered by
+    // the per-day view and the parser unit tests).
+    insta::assert_json_snapshot!(serde_json::json!({
+        "daily": p.daily(),
+        "points": p.points.len(),
+        "skipped_metrics": p.skipped_metrics,
+        "bad_points": p.bad_points,
+    }));
 }
 
 #[test]
