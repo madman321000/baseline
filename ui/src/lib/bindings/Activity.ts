@@ -6,4 +6,4 @@ import type { ZoneTime } from "./ZoneTime";
 /**
  * A canonical (merged) activity — one per real-world session.
  */
-export type Activity = { id: bigint, start_utc: string, end_utc: string, date_local: string, sport_family: SportFamily, distance_m: number | null, moving_s: number | null, avg_hr: number | null, max_hr: number | null, kj: number | null, trimp: number | null, strain: number | null, zone_time: ZoneTime | null, primary_source: Source, sources: Array<Source>, user_locked: boolean, };
+export type Activity = { id: number, start_utc: string, end_utc: string, date_local: string, sport_family: SportFamily, distance_m: number | null, moving_s: number | null, avg_hr: number | null, max_hr: number | null, kj: number | null, trimp: number | null, strain: number | null, zone_time: ZoneTime | null, primary_source: Source, sources: Array<Source>, user_locked: boolean, };

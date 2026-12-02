@@ -28,7 +28,13 @@ pub fn weekly_zones(
         if runs_only && *sport != SportFamily::Run {
             continue;
         }
-        weeks.entry(iso_week_start(*date)).or_default().add(zt);
+        let mut clean = *zt;
+        for s in clean.seconds.iter_mut().chain(clean.meters.iter_mut()) {
+            if !(s.is_finite() && *s > 0.0) {
+                *s = 0.0;
+            }
+        }
+        weeks.entry(iso_week_start(*date)).or_default().add(&clean);
     }
     weeks
         .into_iter()

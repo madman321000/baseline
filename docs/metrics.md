@@ -4,6 +4,10 @@ All metrics are pure functions in `crates/core/src/metrics/`. Each one has unit 
 values (the arithmetic is in the test comments). Units: seconds, metres, bpm, kg, kcal.
 Day bucketing uses the **local** date of the canonical activity.
 
+**Bad inputs.** Non-finite (NaN/∞) or negative values never propagate. Daily loads, zone seconds, weigh-ins and
+run distances that are not finite and ≥ 0 are ignored. `mean`/`std_dev`/`median` skip non-finite values. Functions
+whose output would be meaningless return `None` (e.g. `acwr_band(NaN)`, `z_score(NaN, …)`).
+
 ---
 
 ## TRIMP (per session) — `metrics/trimp.rs`
@@ -20,7 +24,8 @@ TRIMP = T_min × HRr × k × e^(b · HRr)
 | male (default) | 0.64 | 1.92 |
 | female | 0.86 | 1.67 |
 
-`T_min` is moving time in minutes when known, otherwise elapsed duration.
+`T_min` is moving time in minutes when known, otherwise elapsed duration. The caller chooses: `session_load`
+takes whatever duration it is given.
 
 **Edwards TRIMP** (fallback when there is no average HR but zone times exist, e.g. some WHOOP records):
 
@@ -28,7 +33,7 @@ TRIMP = T_min × HRr × k × e^(b · HRr)
 TRIMP = Σ_{z=1..5} minutes_in_zone_z × z
 ```
 
-Time below Z1 contributes nothing.
+Time below Z1, and non-finite or negative zone seconds, contribute nothing.
 
 **No HR:** load = 0 and the session is flagged `no_hr` (`LoadMethod::NoHr`). The UI shows a badge.
 
@@ -75,6 +80,9 @@ This is the EWMA form: ATL and CTL already include today's load.
 | Caution | 1.3 – 1.5 | Ramping quickly |
 | High risk | > 1.5 | Spike: injury risk rises |
 
+The plan defines < 0.8, 0.8–1.3 and > 1.5. We name the 1.3–1.5 gap "Caution", and 1.5 itself counts as Caution.
+`acwr_band` returns `None` for non-finite or negative input.
+
 Shown prominently on Today, because the user is ramping back into running for a half marathon.
 Reference: Gabbett T.J. (2016), *Br J Sports Med* 50:273. Williams et al. (2017) on the EWMA ACWR.
 
@@ -91,7 +99,8 @@ Shown as-is (0–21) next to TRIMP. It is never mixed into load: different scale
   z = (x − mean(window)) / sd(window)      sample sd; needs ≥ 3 values and sd > 0, else None
   ```
 
-  The UI turns z into arrows. HRV up is good and RHR up is bad: ↑/↓ at |z| ≥ 0.5, double arrows at |z| ≥ 1.5.
+  `trend_arrow(z)` turns z into an arrow: Up/Down at |z| ≥ 0.5 (`ARROW_Z`) and StrongUp/StrongDown at |z| ≥ 1.5
+  (`STRONG_ARROW_Z`). The direction is that of the value. The UI colours it by metric: HRV up is good, RHR up is bad.
 - **Sleep**: duration and WHOOP sleep performance %.
 
 Sources by precedence: WHOOP > Apple Health (see `docs/dedup.md`). One source per day, never mixed.
@@ -102,7 +111,7 @@ Sources by precedence: WHOOP > Apple Health (see `docs/dedup.md`). One source pe
 energy_out = active_kcal + basal_kcal             (either may be missing; None if both are)
 balance    = energy_in − energy_out               (None unless both known)
 protein_g_per_kg = protein_g / weight_trend_kg
-protein_target_g = weight_trend_kg × target_g_per_kg   (setting, default 1.8)
+protein_target_g = weight_trend_kg × target_g_per_kg   (setting, default DEFAULT_PROTEIN_G_PER_KG = 1.8)
 ```
 
 Energy in and protein come only from **MacroFactor-sourced** Apple Health samples. Active and basal energy come from Apple Health.
@@ -113,7 +122,8 @@ Energy in and protein come only from **MacroFactor-sourced** Apple Health sample
 trend_t = trend_{t−1} + 0.1 · (weight_t − trend_{t−1})
 ```
 
-The "7-day weight trend" is `trend_today − trend_{today−7}`.
+The "7-day weight trend" is `weight_change_7d` = `trend_today − trend_{today−7}`.
+Weigh-ins that are not finite and > 0 are ignored.
 
 ## Weekly running — `metrics/running.rs`
 
@@ -125,7 +135,11 @@ ISO weeks, starting Monday. **Runs only** (`SportFamily::Run`: Run, TrailRun, Vi
 | avg pace | Σ moving time / Σ distance (s/km). This is time-weighted, **not** a mean of per-run paces. |
 | longest run | the max-distance run, and its pace |
 | pace by zone | Σ time in zone z / Σ distance in zone z, from Strava streams (time + distance attributed to zones) |
-| fastest-km equivalent | best 1 km within any run that week, from streams (`best_effort_s`, interpolated). Without streams, the fastest average pace of any run ≥ 1 km. |
+| fastest-km equivalent | best 1 km within any run that week, from streams (`best_effort_s`). Without streams, the fastest average pace of any run ≥ 1 km. |
+
+`best_effort_s` treats time as piecewise-linear in distance between samples. The optimal window then starts or ends
+at a sample, so two O(n) two-pointer passes (windows ending at a sample, windows starting at a sample) give the exact
+optimum, even for sparse samples. Runs with a non-finite or negative distance or time are skipped.
 
 The UI renders min/km or min/mi from s/km (`× 1.609344` for /mi).
 
@@ -138,14 +152,22 @@ Otherwise %HRmax lower bounds of 50/60/70/80/90 %. HR below Z1 is not counted.
 
 **Per-activity zone time**, in precedence order:
 1. **Strava streams** (`time`, `heartrate`, `distance`, `moving`). Each interval `[tᵢ, tᵢ₊₁)` is attributed to the zone of `hrᵢ`.
-   Intervals > 120 s (pauses) and non-moving intervals are skipped. Distance is attributed the same way, which gives pace-by-zone.
+   Intervals > 120 s (`MAX_GAP_S`, pauses) and non-moving intervals are skipped. Distance is attributed the same way,
+   which gives pace-by-zone. Samples are visited in time order even if unsorted, and non-finite timestamps are ignored.
 2. **WHOOP `zone_durations`**: `zone_one..zone_five_milli` map to Z1..Z5, and `zone_zero` is dropped. WHOOP zones are
    %HRmax based, so they line up with the default model.
 3. **Apple Health `heartRateData`** samples (per minute): same step attribution, using `Avg`.
 
-## HR settings defaults
+## HR settings defaults — `metrics/trimp.rs::default_hr`
 
-- **HRmax**: WHOOP body measurement `max_heart_rate`, else the max observed HR, else 190.
-- **HRrest**: the median of the last 30 days of resting HR (WHOOP > Apple Health), else 60.
+- **HRmax**: WHOOP body measurement `max_heart_rate`, else the max observed HR, else 190 (`DEFAULT_HR_MAX`).
+- **HRrest**: the median of the last 30 days of resting HR (WHOOP > Apple Health), else 60 (`DEFAULT_HR_REST`).
 
 Both can be overridden in Settings.
+
+## Sport mapping — `sport.rs`
+
+Each source has a table of exact names, matched on a normalised key (lowercase alphanumerics), so `TrailRun`,
+`trail run` and `Trail-Run` are the same. Unknown names fall back to keywords. A keyword must start a **word**
+(words are split on punctuation and camelCase), so "Treadmill Running" is a run but "Brunch", "Stride" and
+"Sidewalk" are not. Wheelchair-pace workouts and "Swim Bike Run" map to Other. Anything else is Other.

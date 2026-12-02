@@ -21,6 +21,6 @@ ctl: number,
  */
 tsb: number, 
 /**
- * ATL / CTL, `None` while CTL is ~0.
+ * ATL / CTL, `None` while CTL < [`MIN_CTL_FOR_ACWR`].
  */
 acwr: number | null, };

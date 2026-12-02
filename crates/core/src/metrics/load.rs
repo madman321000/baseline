@@ -23,17 +23,21 @@ pub struct LoadPoint {
     pub ctl: f64,
     /// Form = yesterday's CTL − yesterday's ATL (what you bring into today).
     pub tsb: f64,
-    /// ATL / CTL, `None` while CTL is ~0.
+    /// ATL / CTL, `None` while CTL < [`MIN_CTL_FOR_ACWR`].
     pub acwr: Option<f64>,
 }
 
-/// Sum session loads per local date.
+/// Sum session loads per local date. Non-finite or negative loads are ignored (they would poison
+/// the EWMA forever).
 pub fn daily_load(
     sessions: impl IntoIterator<Item = (NaiveDate, f64)>,
 ) -> BTreeMap<NaiveDate, f64> {
     let mut m = BTreeMap::new();
     for (d, l) in sessions {
-        *m.entry(d).or_insert(0.0) += l;
+        let e = m.entry(d).or_insert(0.0);
+        if l.is_finite() && l > 0.0 {
+            *e += l;
+        }
     }
     m
 }
@@ -55,7 +59,11 @@ pub fn pmc(
     let mut out = Vec::new();
     let mut d = from;
     while d <= to {
-        let load = loads.get(&d).copied().unwrap_or(0.0);
+        let load = loads
+            .get(&d)
+            .copied()
+            .filter(|l| l.is_finite() && *l >= 0.0)
+            .unwrap_or(0.0);
         let tsb = ctl - atl;
         atl += (load - atl) * ka;
         ctl += (load - ctl) * kc;
@@ -96,15 +104,18 @@ pub enum AcwrBand {
     HighRisk,
 }
 
-pub fn acwr_band(r: f64) -> AcwrBand {
-    if r < 0.8 {
-        AcwrBand::Under
+/// Band for a ratio; `None` for non-finite or negative input.
+pub fn acwr_band(r: f64) -> Option<AcwrBand> {
+    if !r.is_finite() || r < 0.0 {
+        None
+    } else if r < 0.8 {
+        Some(AcwrBand::Under)
     } else if r <= 1.3 {
-        AcwrBand::Optimal
+        Some(AcwrBand::Optimal)
     } else if r <= 1.5 {
-        AcwrBand::Caution
+        Some(AcwrBand::Caution)
     } else {
-        AcwrBand::HighRisk
+        Some(AcwrBand::HighRisk)
     }
 }
 
@@ -173,6 +184,7 @@ mod tests {
         assert!((last.atl - 50.0).abs() < 1e-6);
         assert!((last.ctl - 50.0).abs() < 0.01);
         assert!((last.acwr.unwrap() - 1.0).abs() < 0.001);
+        assert!(last.tsb.abs() < 0.02, "{}", last.tsb);
     }
 
     #[test]
@@ -184,15 +196,37 @@ mod tests {
     }
 
     #[test]
+    fn bad_loads_are_ignored() {
+        let loads = daily_load([
+            (d(1), f64::NAN),
+            (d(1), -100.0),
+            (d(1), f64::INFINITY),
+            (d(2), 10.0),
+        ]);
+        assert_eq!(loads.get(&d(1)), Some(&0.0));
+        let s = pmc(&loads, d(1), d(30), (0.0, 0.0));
+        assert!(s
+            .iter()
+            .all(|p| p.atl.is_finite() && p.ctl.is_finite() && p.atl >= 0.0));
+        let mut raw = BTreeMap::new();
+        raw.insert(d(1), f64::NAN);
+        assert!(pmc(&raw, d(1), d(3), (0.0, 0.0))
+            .iter()
+            .all(|p| p.atl == 0.0));
+    }
+
+    #[test]
     fn acwr_guard_and_bands() {
         assert_eq!(acwr(5.0, 0.5), None);
         assert_eq!(acwr(12.0, 10.0), Some(1.2));
-        assert_eq!(acwr_band(0.79), AcwrBand::Under);
-        assert_eq!(acwr_band(0.8), AcwrBand::Optimal);
-        assert_eq!(acwr_band(1.3), AcwrBand::Optimal);
-        assert_eq!(acwr_band(1.31), AcwrBand::Caution);
-        assert_eq!(acwr_band(1.5), AcwrBand::Caution);
-        assert_eq!(acwr_band(1.51), AcwrBand::HighRisk);
+        assert_eq!(acwr_band(0.79), Some(AcwrBand::Under));
+        assert_eq!(acwr_band(0.8), Some(AcwrBand::Optimal));
+        assert_eq!(acwr_band(1.3), Some(AcwrBand::Optimal));
+        assert_eq!(acwr_band(1.31), Some(AcwrBand::Caution));
+        assert_eq!(acwr_band(1.5), Some(AcwrBand::Caution));
+        assert_eq!(acwr_band(1.51), Some(AcwrBand::HighRisk));
+        assert_eq!(acwr_band(f64::NAN), None);
+        assert_eq!(acwr_band(-1.0), None);
     }
 
     mod props {

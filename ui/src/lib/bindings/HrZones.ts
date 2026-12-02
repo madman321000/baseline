@@ -3,5 +3,6 @@
 /**
  * Five HR zones given by their **lower bounds** in bpm (Z1..Z5). Z5 is open-ended.
  * HR below Z1's lower bound is "below zones" and not counted.
+ * Samples need not be sorted; non-finite timestamps are ignored.
  */
 export type HrZones = { lower: [number, number, number, number, number], };

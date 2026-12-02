@@ -43,6 +43,40 @@ pub fn compare_to_baseline(
     })
 }
 
+/// Arrow shown next to a baseline comparison. "Good"/"bad" depends on the metric
+/// (HRV up is good, RHR up is bad), so the caller says which direction is better.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case")]
+pub enum Arrow {
+    StrongUp,
+    Up,
+    Flat,
+    Down,
+    StrongDown,
+}
+
+/// |z| ≥ this → single arrow.
+pub const ARROW_Z: f64 = 0.5;
+/// |z| ≥ this → double arrow.
+pub const STRONG_ARROW_Z: f64 = 1.5;
+
+/// Direction of `z` (Up = value above baseline). `None` for a missing or non-finite z.
+pub fn trend_arrow(z: Option<f64>) -> Option<Arrow> {
+    let z = z.filter(|z| z.is_finite())?;
+    Some(if z >= STRONG_ARROW_Z {
+        Arrow::StrongUp
+    } else if z >= ARROW_Z {
+        Arrow::Up
+    } else if z <= -STRONG_ARROW_Z {
+        Arrow::StrongDown
+    } else if z <= -ARROW_Z {
+        Arrow::Down
+    } else {
+        Arrow::Flat
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -70,6 +104,17 @@ mod tests {
         // 30-day: [1000, 50, 60, 70] mean 295
         assert_eq!(c.mean30, Some(295.0));
         assert!(c.z30.unwrap() < 0.0);
+    }
+
+    #[test]
+    fn arrows() {
+        assert_eq!(trend_arrow(Some(1.5)), Some(Arrow::StrongUp));
+        assert_eq!(trend_arrow(Some(0.5)), Some(Arrow::Up));
+        assert_eq!(trend_arrow(Some(0.49)), Some(Arrow::Flat));
+        assert_eq!(trend_arrow(Some(-0.5)), Some(Arrow::Down));
+        assert_eq!(trend_arrow(Some(-2.0)), Some(Arrow::StrongDown));
+        assert_eq!(trend_arrow(Some(f64::NAN)), None);
+        assert_eq!(trend_arrow(None), None);
     }
 
     #[test]

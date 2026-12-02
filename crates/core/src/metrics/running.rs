@@ -42,40 +42,64 @@ fn pace(seconds: f64, metres: f64) -> Option<f64> {
     (metres > 0.0 && seconds > 0.0).then(|| seconds / metres * 1000.0)
 }
 
-/// Shortest time to cover `target_m` within a run, from cumulative `time_s` and `distance_m` streams
-/// (two-pointer over samples, linear interpolation at the window start). `None` if the run is shorter.
+/// Shortest time to cover `target_m` within a run, from cumulative `time_s` and `distance_m` streams.
+///
+/// Time is treated as piecewise-linear in distance between samples, so the optimal window starts or
+/// ends exactly at a sample. Two O(n) two-pointer passes cover both cases: windows *ending* at each
+/// sample (interpolated start) and windows *starting* at each sample (interpolated end).
+/// `None` if the run is shorter than `target_m`.
 pub fn best_effort_s(time_s: &[f64], distance_m: &[f64], target_m: f64) -> Option<f64> {
     let n = time_s.len().min(distance_m.len());
+    let (t, d) = (&time_s[..n], &distance_m[..n]);
+    if target_m.is_nan() || target_m <= 0.0 {
+        return None;
+    }
     let mut best: Option<f64> = None;
+    let mut consider = |dur: f64| {
+        if dur.is_finite() && dur > 0.0 && best.is_none_or(|b| dur < b) {
+            best = Some(dur);
+        }
+    };
+    // Time at distance `x` inside segment [k, k+1] (linear).
+    let at = |k: usize, x: f64| -> f64 {
+        let seg_d = d[k + 1] - d[k];
+        if seg_d > 0.0 {
+            t[k] + (t[k + 1] - t[k]) * ((x - d[k]) / seg_d).clamp(0.0, 1.0)
+        } else {
+            t[k]
+        }
+    };
+    // Pass A: window ends at sample j; start is interpolated in segment [i, i+1].
     let mut i = 0;
-    for j in 0..n {
-        // advance i while the window [i+1, j] still covers target
-        while i + 1 < j && distance_m[j] - distance_m[i + 1] >= target_m {
+    for j in 1..n {
+        while i + 1 < j && d[j] - d[i + 1] >= target_m {
             i += 1;
         }
-        let covered = distance_m[j] - distance_m[i];
-        if covered >= target_m && covered > 0.0 {
-            // interpolate the exact start point inside [i, i+1] so the window is exactly target_m
-            let excess = covered - target_m;
-            let seg_d = distance_m[i + 1] - distance_m[i];
-            let seg_t = time_s[i + 1] - time_s[i];
-            let start_t = if seg_d > 0.0 {
-                time_s[i] + seg_t * (excess / seg_d).min(1.0)
-            } else {
-                time_s[i]
-            };
-            let t = time_s[j] - start_t;
-            if t > 0.0 && best.is_none_or(|b| t < b) {
-                best = Some(t);
-            }
+        if d[j] - d[i] >= target_m {
+            consider(t[j] - at(i, d[j] - target_m));
         }
+    }
+    // Pass B: window starts at sample i; end is interpolated in segment [j-1, j].
+    let mut j = 1;
+    for i in 0..n {
+        if j <= i {
+            j = i + 1;
+        }
+        while j < n && d[j] - d[i] < target_m {
+            j += 1;
+        }
+        if j >= n {
+            break;
+        }
+        consider(at(j - 1, d[i] + target_m) - t[i]);
     }
     best
 }
 
 pub fn weekly_running(runs: &[RunInput]) -> Vec<WeeklyRunning> {
     let mut weeks: BTreeMap<NaiveDate, Vec<&RunInput>> = BTreeMap::new();
-    for r in runs {
+    let ok = |x: f64| x.is_finite() && x >= 0.0;
+    for r in runs.iter().filter(|r| ok(r.distance_m) && ok(r.moving_s)) {
         weeks
             .entry(iso_week_start(r.date_local))
             .or_default()
@@ -189,9 +213,22 @@ mod tests {
         let mut t2 = vec![0.0, 100.0, 300.0, 400.0];
         let mut d2 = vec![0.0, 200.0, 1200.0, 1400.0];
         assert_eq!(best_effort_s(&t2, &d2, 1000.0), Some(200.0));
+        // Sparse samples: the best km starts at a sample and ends mid-segment (300 s, not 500 s).
+        let sparse_t = [0.0, 500.0, 550.0, 1050.0];
+        let sparse_d = [0.0, 500.0, 1000.0, 2000.0];
+        assert_eq!(best_effort_s(&sparse_t, &sparse_d, 1000.0), Some(300.0));
         t2.truncate(2);
         d2.truncate(2);
         assert_eq!(best_effort_s(&t2, &d2, 1000.0), None);
+    }
+
+    #[test]
+    fn invalid_runs_ignored() {
+        let mut bad = run(d(11, 30), 5.0, 30.0);
+        bad.distance_m = f64::NAN;
+        let w = weekly_running(&[bad, run(d(11, 30), 5.0, 25.0)]);
+        assert_eq!(w[0].run_count, 1);
+        assert_eq!(w[0].avg_pace_s_per_km, Some(300.0));
     }
 
     #[test]

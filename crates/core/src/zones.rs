@@ -6,6 +6,7 @@ use crate::model::ZoneTime;
 
 /// Five HR zones given by their **lower bounds** in bpm (Z1..Z5). Z5 is open-ended.
 /// HR below Z1's lower bound is "below zones" and not counted.
+/// Samples need not be sorted; non-finite timestamps are ignored.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub struct HrZones {
@@ -34,7 +35,7 @@ impl HrZones {
         for (i, (min, _)) in ranges.iter().enumerate() {
             lower[i] = *min;
         }
-        if lower.windows(2).any(|w| w[1] < w[0]) {
+        if lower.iter().any(|x| !x.is_finite()) || lower.windows(2).any(|w| w[1] < w[0]) {
             return None;
         }
         Some(HrZones { lower })
@@ -69,8 +70,15 @@ pub fn zone_time_from_samples(
     distance_m: Option<&[f64]>,
 ) -> ZoneTime {
     let mut zt = ZoneTime::default();
-    for i in 0..samples.len().saturating_sub(1) {
-        let (a, b) = (samples[i], samples[i + 1]);
+    // Visit samples in time order (sources are normally sorted; be robust if not). Indices keep the
+    // `moving` / `distance_m` streams aligned with their samples.
+    let mut order: Vec<usize> = (0..samples.len())
+        .filter(|&i| samples[i].t_s.is_finite())
+        .collect();
+    order.sort_by(|&a, &b| samples[a].t_s.total_cmp(&samples[b].t_s));
+    for w in order.windows(2) {
+        let (i, j) = (w[0], w[1]);
+        let (a, b) = (samples[i], samples[j]);
         let dt = b.t_s - a.t_s;
         if !(dt > 0.0 && dt <= MAX_GAP_S) {
             continue;
@@ -85,9 +93,9 @@ pub fn zone_time_from_samples(
         };
         zt.seconds[z] += dt;
         if let Some(d) = distance_m {
-            if let (Some(d0), Some(d1)) = (d.get(i), d.get(i + 1)) {
+            if let (Some(d0), Some(d1)) = (d.get(i), d.get(j)) {
                 let dd = d1 - d0;
-                if dd > 0.0 {
+                if dd.is_finite() && dd > 0.0 {
                     zt.meters[z] += dd;
                 }
             }
@@ -193,6 +201,33 @@ mod tests {
         // only [0,5) counts: [5,500) is a gap, [500,505) is not moving
         assert_eq!(zt.seconds[2], 5.0);
         assert_eq!(zt.total_seconds(), 5.0);
+    }
+
+    #[test]
+    fn zone_time_unsorted_samples_counted_once() {
+        let s = [
+            HrSample {
+                t_s: 0.0,
+                hr: 150.0,
+            },
+            HrSample {
+                t_s: 20.0,
+                hr: 150.0,
+            },
+            HrSample {
+                t_s: 10.0,
+                hr: 150.0,
+            },
+            HrSample {
+                t_s: 30.0,
+                hr: 150.0,
+            },
+        ];
+        assert_eq!(
+            zone_time_from_samples(&s, &z(), None, None).total_seconds(),
+            30.0
+        );
+        assert!(HrZones::from_ranges(&[(f64::NAN, 1.0); 5]).is_none());
     }
 
     #[test]

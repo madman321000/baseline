@@ -10,4 +10,5 @@ pub mod trimp;
 pub mod weekly_zones;
 
 pub use load::{acwr, acwr_band, daily_load, pmc, AcwrBand, LoadPoint};
+pub use readiness::{trend_arrow, Arrow};
 pub use trimp::{session_load, HrParams, SessionLoad};

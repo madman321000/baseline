@@ -30,7 +30,7 @@ impl Source {
     }
 }
 
-/// Normalised sport family used for matching and analysis.
+/// Normalised sport family used for matching and analysis. Serialised as its display name ("Run").
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub enum SportFamily {
@@ -82,8 +82,9 @@ impl ZoneTime {
     pub fn total_seconds(&self) -> f64 {
         self.seconds.iter().sum()
     }
+    /// True unless there is a positive, finite amount of zone time.
     pub fn is_empty(&self) -> bool {
-        self.total_seconds() <= 0.0
+        !self.seconds.iter().any(|s| s.is_finite() && *s > 0.0)
     }
     pub fn add(&mut self, other: &ZoneTime) {
         for i in 0..5 {
@@ -96,6 +97,7 @@ impl ZoneTime {
 /// How complete a record's heart-rate data is. Higher is better; used for HR field precedence.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case")]
 pub enum HrDetail {
     None = 0,
     /// avg/max only
@@ -143,6 +145,7 @@ impl RawActivity {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub struct Activity {
+    #[cfg_attr(feature = "ts", ts(type = "number"))]
     pub id: i64,
     #[cfg_attr(feature = "ts", ts(type = "string"))]
     pub start_utc: DateTime<Utc>,

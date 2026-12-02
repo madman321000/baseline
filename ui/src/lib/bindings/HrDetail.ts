@@ -3,4 +3,4 @@
 /**
  * How complete a record's heart-rate data is. Higher is better; used for HR field precedence.
  */
-export type HrDetail = "None" | "Summary" | "Samples" | "Zones" | "Stream";
+export type HrDetail = "none" | "summary" | "samples" | "zones" | "stream";

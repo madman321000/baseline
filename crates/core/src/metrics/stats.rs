@@ -2,20 +2,28 @@
 
 use chrono::{Datelike, Duration, NaiveDate};
 
-pub fn mean(xs: &[f64]) -> Option<f64> {
-    (!xs.is_empty()).then(|| xs.iter().sum::<f64>() / xs.len() as f64)
+fn finite(xs: &[f64]) -> Vec<f64> {
+    xs.iter().copied().filter(|x| x.is_finite()).collect()
 }
 
-/// Sample standard deviation (n − 1). `None` for fewer than 2 values.
+/// Mean of the finite values (NaN/∞ are ignored). `None` if there are none.
+pub fn mean(xs: &[f64]) -> Option<f64> {
+    let v = finite(xs);
+    (!v.is_empty()).then(|| v.iter().sum::<f64>() / v.len() as f64)
+}
+
+/// Sample standard deviation (n − 1) of the finite values. `None` for fewer than 2.
 pub fn std_dev(xs: &[f64]) -> Option<f64> {
-    if xs.len() < 2 {
+    let v = finite(xs);
+    if v.len() < 2 {
         return None;
     }
-    let m = mean(xs)?;
-    let var = xs.iter().map(|x| (x - m).powi(2)).sum::<f64>() / (xs.len() - 1) as f64;
+    let m = mean(&v)?;
+    let var = v.iter().map(|x| (x - m).powi(2)).sum::<f64>() / (v.len() - 1) as f64;
     Some(var.sqrt())
 }
 
+/// Median of the finite values (NaN/∞ are ignored).
 pub fn median(xs: &[f64]) -> Option<f64> {
     if xs.is_empty() {
         return None;
@@ -35,7 +43,7 @@ pub fn median(xs: &[f64]) -> Option<f64> {
 
 /// z-score of `x` against `baseline`. `None` if the baseline has < 3 values or zero spread.
 pub fn z_score(x: f64, baseline: &[f64]) -> Option<f64> {
-    if baseline.len() < 3 {
+    if !x.is_finite() || finite(baseline).len() < 3 {
         return None;
     }
     let sd = std_dev(baseline)?;
@@ -44,7 +52,8 @@ pub fn z_score(x: f64, baseline: &[f64]) -> Option<f64> {
 
 /// Monday of the ISO week containing `d`.
 pub fn iso_week_start(d: NaiveDate) -> NaiveDate {
-    d - Duration::days(d.weekday().num_days_from_monday() as i64)
+    d.checked_sub_signed(Duration::days(d.weekday().num_days_from_monday() as i64))
+        .unwrap_or(d)
 }
 
 #[cfg(test)]
@@ -70,6 +79,9 @@ mod tests {
         assert_eq!(z_score(75.0, &[50.0, 60.0, 70.0]), Some(1.5));
         assert_eq!(z_score(75.0, &[50.0, 60.0]), None);
         assert_eq!(z_score(75.0, &[60.0, 60.0, 60.0]), None);
+        assert_eq!(z_score(f64::NAN, &[50.0, 60.0, 70.0]), None);
+        assert_eq!(z_score(75.0, &[50.0, f64::NAN, 60.0, 70.0]), Some(1.5));
+        assert_eq!(mean(&[1.0, f64::NAN, 3.0]), Some(2.0));
     }
 
     #[test]
