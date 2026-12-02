@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT 1 as \"x!: i64\" FROM activity_link l JOIN activity a ON a.id = l.activity_id\n                       WHERE l.raw_activity_id = ? AND a.user_locked = 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "x!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "31149e5fc84f6603a4e96486a4203dff4d6c7e0b63a39b73d1eb93e822c1a828"
+}

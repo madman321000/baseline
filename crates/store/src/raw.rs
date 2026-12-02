@@ -12,14 +12,20 @@ pub struct RawActivityRow {
     pub raw: RawActivity,
 }
 
-fn hr_detail_from(i: i64) -> HrDetail {
-    match i {
+fn hr_detail_from(i: i64) -> Result<HrDetail> {
+    Ok(match i {
+        0 => HrDetail::None,
         1 => HrDetail::Summary,
         2 => HrDetail::Samples,
         3 => HrDetail::Zones,
         4 => HrDetail::Stream,
-        _ => HrDetail::None,
-    }
+        _ => {
+            return Err(StoreError::BadValue {
+                column: "raw_activity.hr_detail",
+                value: i.to_string(),
+            })
+        }
+    })
 }
 
 pub(crate) fn source_from(column: &'static str, s: &str) -> Result<Source> {
@@ -40,7 +46,7 @@ impl Store {
     /// Insert or update a raw activity on `(source, source_id)`. Returns the row id (stable across updates).
     /// Zone times are replaced when `raw.zone_time` is `Some`, and kept otherwise.
     pub async fn upsert_raw_activity(&self, raw: &RawActivity, payload_json: &str) -> Result<i64> {
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.write_tx().await?;
         let source = raw.source.as_str();
         let start = ts(raw.start_utc);
         let end = ts(raw.end_utc);
@@ -95,7 +101,7 @@ impl Store {
         zt: &ZoneTime,
         detail: HrDetail,
     ) -> Result<()> {
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.write_tx().await?;
         write_zone_time(&mut tx, raw_id, zt).await?;
         let d = detail as i64;
         sqlx::query!(
@@ -145,7 +151,7 @@ impl Store {
                     kj: r.kj,
                     strain: r.strain,
                     zone_time,
-                    hr_detail: hr_detail_from(r.hr_detail),
+                    hr_detail: hr_detail_from(r.hr_detail)?,
                     source_app: r.source_app,
                 },
             });

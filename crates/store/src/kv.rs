@@ -92,6 +92,7 @@ impl Store {
     pub async fn log_ingest(&self, source: Source, e: &IngestLogEntry) -> Result<()> {
         let s = source.as_str();
         let t = crate::ts(e.received_at);
+        let mut tx = self.write_tx().await?;
         sqlx::query!(
             "INSERT INTO ingest_log (source, received_at, bytes, metrics, workouts, status, detail)
              VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -103,14 +104,15 @@ impl Store {
             e.status,
             e.detail
         )
-        .execute(&self.pool)
+        .execute(&mut *tx)
         .await?;
         // Keep the log bounded.
         sqlx::query!(
             "DELETE FROM ingest_log WHERE id NOT IN (SELECT id FROM ingest_log ORDER BY id DESC LIMIT 200)"
         )
-        .execute(&self.pool)
+        .execute(&mut *tx)
         .await?;
+        tx.commit().await?;
         Ok(())
     }
 

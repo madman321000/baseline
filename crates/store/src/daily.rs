@@ -38,7 +38,7 @@ impl Store {
 
     pub async fn upsert_daily_metrics(&self, ms: &[DailyMetric]) -> Result<()> {
         // One transaction per batch keeps a big HAE backfill fast.
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.write_tx().await?;
         let u = now();
         for m in ms {
             let (d, s) = (day(m.date_local), m.source.as_str());

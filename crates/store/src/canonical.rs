@@ -4,7 +4,7 @@ use baseline_core::model::{Activity, Source, SportFamily, ZoneTime};
 use chrono::{DateTime, NaiveDate, Utc};
 
 use crate::raw::{source_from, sport_from};
-use crate::{day, parse_day, parse_ts, ts, Result, Store};
+use crate::{day, parse_day, parse_ts, ts, Result, Store, StoreError};
 
 /// A canonical activity to insert, with the raw rows it was merged from.
 #[derive(Debug, Clone, PartialEq)]
@@ -37,7 +37,7 @@ pub struct ActivityRow {
 impl Store {
     /// Insert a canonical activity and link its raw rows (a raw row can belong to only one activity).
     pub async fn insert_activity(&self, a: &NewActivity) -> Result<i64> {
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.write_tx().await?;
         let id = insert_activity_tx(&mut tx, a).await?;
         tx.commit().await?;
         Ok(id)
@@ -45,12 +45,17 @@ impl Store {
 
     /// Atomically delete the *automatic* (not user-locked) activities linked to any of `raw_ids`,
     /// then insert `new`. Raw rows are untouched. Returns the new activity ids.
+    ///
+    /// Callers pass whole dedup components: every raw row of a deleted activity should appear in some
+    /// `new` entry, otherwise it is left unlinked (see [`Store::unlinked_raw_ids`]).
+    /// Fails with [`StoreError::Locked`] (and changes nothing) if a `new` entry includes a raw row
+    /// that belongs to a user-locked activity — automatic merges never touch locked activities.
     pub async fn replace_auto_activities(
         &self,
         raw_ids: &[i64],
         new: &[NewActivity],
     ) -> Result<Vec<i64>> {
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.write_tx().await?;
         for rid in raw_ids {
             sqlx::query!(
                 "DELETE FROM activity WHERE user_locked = 0 AND id IN
@@ -62,6 +67,18 @@ impl Store {
         }
         let mut ids = Vec::with_capacity(new.len());
         for a in new {
+            for rid in &a.raw_ids {
+                let locked = sqlx::query_scalar!(
+                    r#"SELECT 1 as "x!: i64" FROM activity_link l JOIN activity a ON a.id = l.activity_id
+                       WHERE l.raw_activity_id = ? AND a.user_locked = 1"#,
+                    rid
+                )
+                .fetch_optional(&mut *tx)
+                .await?;
+                if locked.is_some() {
+                    return Err(StoreError::Locked(*rid));
+                }
+            }
             ids.push(insert_activity_tx(&mut tx, a).await?);
         }
         tx.commit().await?;
@@ -160,6 +177,11 @@ impl Store {
 }
 
 async fn insert_activity_tx(tx: &mut sqlx::SqliteConnection, a: &NewActivity) -> Result<i64> {
+    if a.raw_ids.is_empty() {
+        return Err(StoreError::Invalid(
+            "a canonical activity needs at least one raw activity",
+        ));
+    }
     let (start, end, d) = (ts(a.start_utc), ts(a.end_utc), day(a.date_local));
     let sport = a.sport_family.as_str();
     let zone_json = a
@@ -332,5 +354,69 @@ mod tests {
         let merged = s.insert_activity(&new_act(vec![a, b], true)).await.unwrap();
         assert_eq!(s.activity_raw_ids(first).await.unwrap(), Vec::<i64>::new());
         assert_eq!(s.activity_raw_ids(merged).await.unwrap(), vec![a, b]);
+    }
+
+    #[tokio::test]
+    async fn auto_replace_never_takes_from_locked() {
+        let s = Store::open_in_memory().await.unwrap();
+        let (a, b) = two_raws(&s).await;
+        let locked = s.insert_activity(&new_act(vec![a, b], true)).await.unwrap();
+        let r = s
+            .replace_auto_activities(&[a], &[new_act(vec![a], false)])
+            .await;
+        assert!(matches!(r, Err(StoreError::Locked(id)) if id == a));
+        // Nothing changed.
+        assert_eq!(s.activity_of_raw(a).await.unwrap(), Some((locked, true)));
+        assert_eq!(s.activity_raw_ids(locked).await.unwrap(), vec![a, b]);
+    }
+
+    #[tokio::test]
+    async fn empty_raw_ids_rejected() {
+        let s = Store::open_in_memory().await.unwrap();
+        let r = s.insert_activity(&new_act(vec![], false)).await;
+        assert!(matches!(r, Err(StoreError::Invalid(_))));
+    }
+
+    #[tokio::test]
+    async fn raw_rows_cannot_be_deleted() {
+        let s = Store::open_in_memory().await.unwrap();
+        let (a, _) = two_raws(&s).await;
+        let r = sqlx::query("DELETE FROM raw_activity WHERE id = ?")
+            .bind(a)
+            .execute(s.pool())
+            .await;
+        assert!(r.unwrap_err().to_string().contains("never deleted"));
+    }
+
+    #[tokio::test]
+    async fn concurrent_writers_do_not_hit_busy() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = Store::open(&dir.path().join("b.db")).await.unwrap();
+        let mut tasks = Vec::new();
+        for k in 0..8 {
+            let s = s.clone();
+            tasks.push(tokio::spawn(async move {
+                for i in 0..40 {
+                    let id = format!("{k}-{i}");
+                    let rid = s
+                        .upsert_raw_activity(
+                            &raw(
+                                Source::Strava,
+                                &id,
+                                "2026-12-01T07:00:00Z",
+                                "2026-12-01T07:30:00Z",
+                            ),
+                            "{}",
+                        )
+                        .await?;
+                    s.insert_activity(&new_act(vec![rid], false)).await?;
+                }
+                Ok::<_, StoreError>(())
+            }));
+        }
+        for t in tasks {
+            t.await.unwrap().unwrap();
+        }
+        assert_eq!(s.unlinked_raw_ids().await.unwrap().len(), 0);
     }
 }

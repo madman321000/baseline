@@ -32,6 +32,11 @@ pub enum StoreError {
     Json(#[from] serde_json::Error),
     #[error("io error: {0}")]
     Io(std::io::Error),
+    /// An automatic merge tried to take a raw row out of a user-locked activity.
+    #[error("raw activity {0} belongs to a user-locked activity")]
+    Locked(i64),
+    #[error("invalid input: {0}")]
+    Invalid(&'static str),
     #[error("bad stored value in {column}: {value}")]
     BadValue { column: &'static str, value: String },
 }
@@ -70,10 +75,21 @@ impl Store {
         let opts = SqliteConnectOptions::from_str("sqlite::memory:")?.foreign_keys(true);
         let pool = SqlitePoolOptions::new()
             .max_connections(1)
+            // The DB lives only as long as its connection: never reap it.
+            .min_connections(1)
+            .idle_timeout(None)
+            .max_lifetime(None)
             .connect_with(opts)
             .await?;
         MIGRATOR.run(&pool).await?;
         Ok(Store { pool })
+    }
+
+    /// Start a write transaction with `BEGIN IMMEDIATE`: it takes the write lock up front, so
+    /// `busy_timeout` applies. A deferred transaction that reads first and then writes fails at once
+    /// with SQLITE_BUSY when another connection committed in between.
+    pub(crate) async fn write_tx(&self) -> Result<sqlx::Transaction<'static, sqlx::Sqlite>> {
+        Ok(self.pool.begin_with("BEGIN IMMEDIATE").await?)
     }
 
     pub fn pool(&self) -> &SqlitePool {
@@ -85,7 +101,8 @@ impl Store {
     }
 }
 
-pub(crate) fn ts(t: DateTime<Utc>) -> String {
+/// RFC 3339 UTC text as stored in the DB (also used for cursor values).
+pub fn ts(t: DateTime<Utc>) -> String {
     t.to_rfc3339_opts(SecondsFormat::Secs, true)
 }
 
