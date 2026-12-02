@@ -1,0 +1,39 @@
+[
+  {
+    "resource_state": 2, "athlete": {"id": 4242, "resource_state": 1},
+    "name": "Morning Run", "distance": 10012.3, "moving_time": 3011, "elapsed_time": 3150,
+    "total_elevation_gain": 42.0, "type": "Run", "sport_type": "Run", "workout_type": 0,
+    "id": 1000000001, "start_date": "2026-11-30T07:02:11Z", "start_date_local": "2026-11-30T08:02:11Z",
+    "timezone": "(GMT+01:00) Europe/Berlin", "utc_offset": 3600.0,
+    "start_latlng": [52.5, 13.4], "end_latlng": [52.5, 13.4],
+    "achievement_count": 1, "kudos_count": 3, "comment_count": 0, "athlete_count": 1, "photo_count": 0,
+    "map": {"id": "a1000000001", "summary_polyline": "SCRUBBED", "resource_state": 2},
+    "trainer": false, "commute": false, "manual": false, "private": false, "visibility": "everyone",
+    "flagged": false, "gear_id": "g1", "average_speed": 3.325, "max_speed": 4.9,
+    "average_cadence": 84.1, "has_heartrate": true, "average_heartrate": 151.3, "max_heartrate": 172.0,
+    "heartrate_opt_out": false, "display_hide_heartrate_option": true, "elev_high": 60.1, "elev_low": 34.2,
+    "upload_id": 2000000001, "external_id": "garmin_push_1", "from_accepted_tag": false,
+    "pr_count": 0, "total_photo_count": 0, "has_kudoed": false
+  },
+  {
+    "resource_state": 2, "athlete": {"id": 4242, "resource_state": 1},
+    "name": "Zwift - Watopia", "distance": 30500.0, "moving_time": 3600, "elapsed_time": 3605,
+    "total_elevation_gain": 310.0, "type": "VirtualRide", "sport_type": "VirtualRide",
+    "id": 1000000002, "start_date": "2026-11-01T18:30:00Z", "start_date_local": "2026-11-01T19:30:00Z",
+    "timezone": "(GMT+01:00) Europe/Berlin", "utc_offset": 3600.0, "start_latlng": [], "end_latlng": [],
+    "map": {"id": "a1000000002", "summary_polyline": "", "resource_state": 2},
+    "trainer": true, "commute": false, "manual": false, "private": false, "visibility": "everyone",
+    "average_speed": 8.47, "max_speed": 15.2, "average_watts": 190.4, "kilojoules": 685.4,
+    "device_watts": true, "has_heartrate": false, "heartrate_opt_out": false, "pr_count": 0
+  },
+  {
+    "resource_state": 2, "athlete": {"id": 4242, "resource_state": 1},
+    "name": "Evening Weight Training", "distance": 0.0, "moving_time": 2700, "elapsed_time": 2700,
+    "total_elevation_gain": 0, "type": "WeightTraining", "sport_type": "WeightTraining",
+    "id": 1000000003, "start_date": "2026-10-15T17:00:00Z", "start_date_local": "2026-10-15T19:00:00Z",
+    "timezone": "(GMT+01:00) Europe/Berlin", "utc_offset": 7200.0,
+    "map": {"id": "a1000000003", "summary_polyline": null, "resource_state": 2},
+    "trainer": false, "commute": false, "manual": true, "private": true, "visibility": "only_me",
+    "has_heartrate": true, "average_heartrate": 118.0, "max_heartrate": 149.0, "pr_count": 0
+  }
+]

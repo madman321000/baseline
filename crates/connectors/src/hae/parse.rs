@@ -73,8 +73,7 @@ impl HaeParsed {
     /// every stored sample).
     pub fn daily(&self) -> Vec<DailyMetric> {
         type Samples<'a> = (Vec<(DateTime<Utc>, f64)>, &'a str);
-        let mut by: BTreeMap<(NaiveDate, &str, &str), Samples> =
-            BTreeMap::new();
+        let mut by: BTreeMap<(NaiveDate, &str, &str), Samples> = BTreeMap::new();
         for p in &self.points {
             by.entry((p.date_local, p.metric.as_str(), p.source_app.as_str()))
                 .or_insert_with(|| (Vec::new(), p.unit.as_str()))

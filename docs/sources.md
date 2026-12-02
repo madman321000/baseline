@@ -37,6 +37,24 @@ Source: developers.strava.com/docs/rate-limits, /docs/authentication, /docs/refe
   `{ data: [...], series_type, original_size, resolution }`.
 - The reference page's sample responses are placeholders. Replace the fixtures with real captures (see `fixtures/README.md`).
 
+### Baseline's Strava connector (as implemented)
+
+- Scopes `read,activity:read_all,profile:read_all` (the last for `/athlete/zones`); `approval_prompt=auto`.
+  Redirect `http://127.0.0.1:{oauth_port}/oauth/callback/strava`. Tokens and the client secret live in the
+  Keychain; access tokens are refreshed 2 minutes before expiry under a lock, and once more after a 401.
+- **Listing order is not documented**, so sync does not rely on it: `[from, now)` is walked in 30-day windows,
+  oldest first, each paged fully (`per_page=100`), and the cursor `activities_through` advances only past
+  completed windows. Each run re-lists 2 days before the cursor for edits and late uploads. `after`/`before`
+  are treated as exclusive (windows overlap by 1 s).
+- Rate limits: usage headers are tracked per response; a request is not sent if it would eat into a 5-request
+  reserve of the 15-minute or daily window (short window considered reset at the next quarter hour). A 429 or a
+  blocked request ends the run with `paused_until`; the scheduler retries then.
+- Streams `time,distance,heartrate,moving` are fetched newest first (≤ `max_streams` per run), stored gzip'd
+  (`streams`), and turned into time/distance in zone with the user's zones or Strava's athlete zones. 404 (no
+  streams) is stored as empty so it isn't requested again.
+- `kilojoules` (mechanical work) is stored as expended energy: × 4.184 (see docs/dedup.md). `map` and
+  start/end latlng are dropped from the stored payload. A 0 m distance is stored as none.
+
 ## WHOOP (API v2, `https://api.prod.whoop.com/developer`)
 
 Source: developer.whoop.com/docs/developing/oauth, developer.whoop.com/api.

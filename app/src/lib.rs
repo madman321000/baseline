@@ -1,5 +1,7 @@
 //! Tauri shell for Baseline.
 
+pub mod keychain;
+
 #[tauri::command]
 fn app_version() -> String {
     baseline_core::version().to_string()

@@ -12,7 +12,7 @@ All data stays on the Mac; secrets live in the macOS Keychain. `PLAN.md` is the 
 |---|---|
 | `crates/core` | **Pure logic, no I/O.** Models, sport mapping, dedup (union-find), metrics. No tokio/reqwest/sqlx/tauri deps — ever. |
 | `crates/store` | SQLite via sqlx. `migrations/`, repositories, idempotent upserts, `sync_cursor`. |
-| `crates/connectors` | `strava/`, `whoop/`, `hae/`. Parsers (pure, snapshot-tested) + HTTP clients implementing `Source`. |
+| `crates/connectors` | `oauth.rs` (shared OAuth + `TokenStore`), `strava/`, `whoop/`, `hae/`. Parsers (pure, snapshot-tested), HTTP clients, `sync(client, store, opts) -> SyncReport`. |
 | `crates/server` | axum: `GET /oauth/callback/{provider}`, `POST /hae/ingest` (token header `X-Baseline-Token`). |
 | `app/` | Tauri shell: commands (the UI's only API), sync scheduler, Keychain, tray. |
 | `ui/` | Vite + Svelte 5 + ECharts (+ echarts-gl lazily). **Never computes metrics** — calls Tauri commands. |
@@ -49,7 +49,9 @@ Data flow: connectors → `raw_*` tables → `core::dedup` → `activity` (+ `ac
 ## Recipes
 
 ### Add a connector (`/add-connector`)
-1. `crates/connectors/src/<name>/{mod.rs,model.rs,parse.rs,client.rs}`; implement `Source`.
+1. `crates/connectors/src/<name>/{mod.rs,model.rs,parse.rs,client.rs,sync.rs}`; OAuth via `oauth::Auth`
+   (tokens through `TokenStore`, the Keychain in the app); `sync()` returns a `SyncReport` and turns rate
+   limits into `paused_until`, never sleeping.
 2. Capture a real payload → `fixtures/<name>/*.raw.json` → `just fixtures-scrub` → commit the scrubbed `.json`.
 3. Parser snapshot test (`insta::assert_json_snapshot!`) over the fixture; client tests with `wiremock`.
 4. Map sport strings in `core::sport` (table-driven). Add precedence entries in `core::dedup::Precedence`.
@@ -81,5 +83,5 @@ Data flow: connectors → `raw_*` tables → `core::dedup` → `activity` (+ `ac
 
 ## Connector status
 - **HAE**: `POST /hae/ingest` (`crates/server/src/hae.rs`), JSON export format v2, parser in `connectors/src/hae/`. Metrics + workouts (+ HR samples stream). Fixtures are synthetic until a real scrubbed export is captured. Source-app filtering at merge time.
-- **Strava**: OAuth (localhost callback), rate-limit aware (`X-RateLimit-*`, `X-ReadRateLimit-*`), cursor-resumed backfill.
+- **Strava**: `connectors/src/strava/`. OAuth (localhost callback), rate-limit aware (`X-RateLimit-*`, `X-ReadRateLimit-*`), windowed cursor-resumed backfill, streams → zone time. Fixtures synthetic until a real capture is scrubbed. Scheduler wiring lands with the app runtime (M7).
 - **WHOOP**: OAuth v2 API, `offline` scope for refresh tokens, `nextToken` pagination (limit ≤ 25).
