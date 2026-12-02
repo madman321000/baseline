@@ -1,0 +1,14 @@
+/target
+node_modules/
+/ui/dist
+/ui/.svelte-kit
+*.db
+*.db-shm
+*.db-wal
+.env*
+!.env.example
+.DS_Store
+/app/gen
+/dev-data
+*.raw.json
+__pycache__/

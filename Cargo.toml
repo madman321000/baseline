@@ -1,0 +1,56 @@
+[workspace]
+resolver = "3"
+members = ["crates/core", "crates/store", "crates/connectors", "crates/server", "app"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "UNLICENSED"
+rust-version = "1.92"
+publish = false
+
+[workspace.dependencies]
+baseline-core = { path = "crates/core" }
+baseline-store = { path = "crates/store" }
+baseline-connectors = { path = "crates/connectors" }
+baseline-server = { path = "crates/server" }
+
+anyhow = "1"
+thiserror = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock", "serde", "std"] }
+chrono-tz = "0.10"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "net", "signal"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+tracing-appender = "0.2"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "gzip"] }
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio", "tracing"] }
+sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "sqlite", "macros", "migrate", "chrono", "json"] }
+keyring = { version = "3", features = ["apple-native"] }
+ts-rs = { version = "10", features = ["chrono-impl", "serde-json-impl"] }
+async-trait = "0.1"
+url = "2"
+rand = "0.8"
+flate2 = "1"
+insta = { version = "1", features = ["json", "redactions"] }
+proptest = "1"
+wiremock = "0.6"
+tempfile = "3"
+
+[profile.release]
+opt-level = "s"
+lto = "thin"
+codegen-units = 1
+strip = true
+
+[profile.dev.package."*"]
+opt-level = 1
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "warn"

@@ -1,0 +1,46 @@
+name: release
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  build-macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: tauri-cli@2
+      - run: npm ci
+        working-directory: ui
+      - name: Build (unsigned)
+        working-directory: app
+        run: cargo tauri build --target aarch64-apple-darwin
+      - name: Collect artifacts
+        run: |
+          set -euo pipefail
+          B=target/aarch64-apple-darwin/release/bundle
+          mkdir -p dist
+          cp "$B"/dmg/*.dmg dist/
+          ditto -c -k --keepParent "$B/macos/Baseline.app" "dist/Baseline_${GITHUB_REF_NAME#v}_aarch64.app.zip"
+          ls -la dist
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/* \
+            --title "Baseline $GITHUB_REF_NAME" \
+            --notes "Unsigned build. First launch: right-click → Open, or run: xattr -dr com.apple.quarantine /Applications/Baseline.app" \
+            || gh release upload "$GITHUB_REF_NAME" dist/* --clobber

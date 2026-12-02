@@ -1,0 +1,6 @@
+[env]
+# Compile-time-checked sqlx queries read the committed `.sqlx/` cache.
+# `just sqlx-prepare` regenerates it against a fresh DB (it sets SQLX_OFFLINE=false itself).
+SQLX_OFFLINE = "true"
+# ts-rs writes TypeScript bindings here whenever tests run with `--features ts`.
+TS_RS_EXPORT_DIR = { value = "ui/src/lib/bindings", relative = true }

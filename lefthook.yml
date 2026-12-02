@@ -1,0 +1,5 @@
+# Optional: `brew install lefthook && lefthook install`
+pre-commit:
+  commands:
+    check-fast:
+      run: just check-fast

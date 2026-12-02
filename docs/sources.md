@@ -1,0 +1,99 @@
+# Data sources — verified API facts
+
+Each fact here was read from the provider's live documentation on **2026-12-02**. Where a fact could not be
+confirmed, it is marked **UNVERIFIED**. Re-check this file before changing a connector.
+
+## Strava (`https://www.strava.com/api/v3`)
+
+Source: developers.strava.com/docs/rate-limits, /docs/authentication, /docs/reference.
+
+- **Rate limits** (per application, defaults):
+  - overall: **200 requests / 15 min, 2,000 / day**
+  - "non-upload" (read): **100 requests / 15 min, 1,000 / day**
+  - The 15-min window resets at :00, :15, :30 and :45. The daily window resets at midnight UTC.
+  - Exceeding a limit returns `429 Too Many Requests`. Requests that break the short-term limit still count toward the daily one.
+- **Headers** on every response. Each value is `"<15min>,<daily>"`:
+  - `X-RateLimit-Limit`, `X-RateLimit-Usage` (overall)
+  - `X-ReadRateLimit-Limit`, `X-ReadRateLimit-Usage` (read)
+  - The documented example is `X-Ratelimit-Limit: 600,30000`. Header names are case-insensitive.
+- **OAuth**:
+  - authorize: `https://www.strava.com/oauth/authorize`
+  - token: `https://www.strava.com/oauth/token` (grant types `authorization_code` and `refresh_token`)
+  - Responses carry `access_token`, `refresh_token`, `expires_at` (epoch seconds) and `expires_in`.
+  - A refresh can rotate the refresh token, so always persist the new one.
+- **SportType enum**: AlpineSki BackcountrySki Badminton Basketball Canoeing Cricket Crossfit Dance EBikeRide
+  Elliptical EMountainBikeRide Golf GravelRide Handcycle HighIntensityIntervalTraining Hike IceSkate InlineSkate
+  Kayaking Kitesurf MountainBikeRide NordicSki Padel PhysicalTherapy Pickleball Pilates Racquetball Ride
+  RockClimbing RollerSki Rowing Run Sail Skateboard Snowboard Snowshoe Soccer Squash StairStepper StandUpPaddling
+  Surfing Swim TableTennis Tennis TrailRun Velomobile VirtualRide VirtualRow VirtualRun Volleyball Walk
+  WeightTraining Wheelchair Windsurf Workout Yoga
+- **SummaryActivity fields used**: `id`, `name`, `sport_type`, `type`, `start_date` (UTC ISO), `start_date_local`,
+  `timezone`, `distance` (m), `moving_time` (s), `elapsed_time` (s), `has_heartrate`, `average_heartrate`,
+  `max_heartrate`, `kilojoules`.
+- **Athlete zones** (`GET /athlete/zones`) return `heart_rate: HeartRateZoneRanges { custom_zones, zones: [ZoneRange{min,max}] }`.
+  - **UNVERIFIED**: the last zone's `max` is `-1` (open-ended). The parser treats any `max <= 0` as open-ended.
+- **Streams** (`GET /activities/{id}/streams?keys=...&key_by_type=true`) return a `StreamSet`, an object keyed by
+  stream type (`time`, `distance`, `heartrate`, `velocity_smooth`, `moving`, ...). Each value is
+  `{ data: [...], series_type, original_size, resolution }`.
+- The reference page's sample responses are placeholders. Replace the fixtures with real captures (see `fixtures/README.md`).
+
+## WHOOP (API v2, `https://api.prod.whoop.com/developer`)
+
+Source: developer.whoop.com/docs/developing/oauth, developer.whoop.com/api.
+
+- **OAuth**:
+  - authorize `https://api.prod.whoop.com/oauth/oauth2/auth`, token `https://api.prod.whoop.com/oauth/oauth2/token`
+  - **`state` must be 8 characters long.**
+  - A refresh token is issued only if the **`offline`** scope was requested.
+  - Using a refresh token **invalidates the old access and refresh tokens**. Persist the new pair, and never refresh concurrently.
+  - Token responses carry `expires_in` (seconds).
+- **Scopes**: `read:recovery read:cycles read:workout read:sleep read:profile read:body_measurement offline`.
+- **Endpoints**:
+  - `/v2/cycle`, `/v2/recovery`, `/v2/activity/sleep`, `/v2/activity/workout` (collections)
+  - `/v2/user/measurement/body`, `/v2/user/profile/basic`
+- **Pagination**:
+  - query params: `limit` (≤ 25, default 10), `start` (inclusive, date-time), `end` (exclusive, defaults to now), `nextToken`
+  - response: `{ "records": [...], "next_token": "..." }`
+  - Results are sorted by start time, descending.
+  - Errors: `429` for rate limits, `401` for an invalid token.
+- **Workout** fields:
+  - top level: `id` (UUID string), `v1_id`, `user_id`, `created_at`, `updated_at`, `start`, `end`, `timezone_offset` (`"-05:00"`), `sport_name`, `sport_id`, `score_state` (`SCORED`/…)
+  - `score`: `strain`, `average_heart_rate`, `max_heart_rate`, `kilojoule`, `percent_recorded`, `distance_meter`, `altitude_gain_meter`, `altitude_change_meter`
+  - `score.zone_durations`: `zone_zero_milli`, `zone_one_milli` … `zone_five_milli`
+- **Recovery** fields: `cycle_id`, `sleep_id` (UUID), `score_state`, and `score { user_calibrating, recovery_score, resting_heart_rate, hrv_rmssd_milli, spo2_percentage, skin_temp_celsius }`.
+- **Sleep** fields:
+  - top level: `id` (UUID), `cycle_id`, `start`, `end`, `timezone_offset`, `nap`, `score_state`
+  - `score.stage_summary`: `total_in_bed_time_milli`, `total_awake_time_milli`, `total_no_data_time_milli`, `total_light_sleep_time_milli`, `total_slow_wave_sleep_time_milli`, `total_rem_sleep_time_milli`, `sleep_cycle_count`, `disturbance_count`
+  - `score`: `respiratory_rate`, `sleep_performance_percentage`, `sleep_consistency_percentage`, `sleep_efficiency_percentage`
+- **Cycle** fields: `id`, `start`, `end` (null while the cycle is in progress), `timezone_offset`, `score_state`, `score { strain, kilojoule, average_heart_rate, max_heart_rate }`.
+- **Body measurement** fields: `height_meter`, `weight_kilogram`, `max_heart_rate`.
+
+## Health Auto Export (iOS) — JSON export
+
+Source: help.healthyapps.dev/en/health-auto-export/export-format (+ /health-metrics, /workouts, /automations/rest-api).
+
+- Top level: `{ "data": { "metrics": [], "workouts": [], ... } }`. Only the selected data types that have data are present.
+- **Dates**: `yyyy-MM-dd HH:mm:ss Z`, e.g. `2024-02-06 14:30:00 -0800`.
+- **Metric**: `{ name, units, data: [{ qty, date, source }] }`.
+  - `name` is the snake_case of the display name (`step_count`, `active_energy`, `dietary_energy`).
+  - Special shapes:
+    - `heart_rate` data points have `Min` / `Avg` / `Max`.
+    - `sleep_analysis` with Summarize on is daily: `totalSleep, asleep, core, deep, rem, awake, inBed` (hours), plus `sleepStart, sleepEnd, inBedStart, inBedEnd`.
+    - `sleep_analysis` with Summarize off is per segment: `start, end, qty (h), value ∈ {Awake, Asleep, In Bed, Core, REM, Deep, Unspecified}`.
+    - Nutrition samples may carry `foodType` (scrubbed from fixtures).
+  - **UNVERIFIED**: the exact identifiers for some display names. "Basal Energy Burned" is presumably `basal_energy_burned`. "Weight & Body Mass" could be `weight_body_mass` or `body_mass`. The parser accepts a small alias set (see `connectors/src/hae/parse.rs`). Confirm against a real export.
+- **Workouts, version 2**:
+  - required: `id`, `name`, `start`, `end`, `duration` (s)
+  - optional:
+    - `source { name, identifier }`, `location`, `isIndoor`
+    - `activeEnergyBurned` / `totalEnergy` / `distance` as `{ qty, units }`
+    - `heartRate { min, avg, max }` (each `{qty, units}`), `avgHeartRate`, `maxHeartRate`
+    - `heartRateData` (`[{date, Min, Avg, Max, units, source}]`), `heartRateRecovery`
+- **REST API automation**:
+  - The app POSTs JSON. Each automation exports **one data type**, so the user needs two automations: Health Metrics and Workouts.
+  - Custom HTTP headers are supported; we use `X-Baseline-Token`.
+  - The app also sends the headers `automation-name`, `automation-id`, `automation-aggregation`, `automation-period` and `session-id`.
+  - With "Batch Requests" on, data arrives in several requests, each handled separately. That is why ingest is idempotent.
+  - Date ranges: Default (yesterday + today), Since Last Sync, Today, Yesterday, Previous 7 Days.
+  - History is backfilled with "Manual Upload" and a start/end date.
+  - Choose **Export Version 2**. "Summarize Data" on gives daily totals, which is what we want for metrics.
