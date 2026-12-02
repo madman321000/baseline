@@ -30,6 +30,8 @@ pub enum StoreError {
     Migrate(#[from] sqlx::migrate::MigrateError),
     #[error("json error: {0}")]
     Json(#[from] serde_json::Error),
+    #[error("io error: {0}")]
+    Io(std::io::Error),
     #[error("bad stored value in {column}: {value}")]
     BadValue { column: &'static str, value: String },
 }

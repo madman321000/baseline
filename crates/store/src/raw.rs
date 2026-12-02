@@ -198,6 +198,38 @@ impl Store {
         Ok(())
     }
 
+    /// Store a value as gzip-compressed JSON.
+    pub async fn put_stream_json<T: serde::Serialize>(
+        &self,
+        raw_id: i64,
+        kind: &str,
+        value: &T,
+    ) -> Result<()> {
+        use std::io::Write;
+        let json = serde_json::to_vec(value)?;
+        let mut enc = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        enc.write_all(&json).map_err(StoreError::Io)?;
+        let blob = enc.finish().map_err(StoreError::Io)?;
+        self.put_stream(raw_id, kind, &blob).await
+    }
+
+    /// Read a value stored with [`Store::put_stream_json`].
+    pub async fn get_stream_json<T: serde::de::DeserializeOwned>(
+        &self,
+        raw_id: i64,
+        kind: &str,
+    ) -> Result<Option<T>> {
+        use std::io::Read;
+        let Some(blob) = self.get_stream(raw_id, kind).await? else {
+            return Ok(None);
+        };
+        let mut json = Vec::new();
+        flate2::read::GzDecoder::new(&blob[..])
+            .read_to_end(&mut json)
+            .map_err(StoreError::Io)?;
+        Ok(Some(serde_json::from_slice(&json)?))
+    }
+
     pub async fn get_stream(&self, raw_id: i64, kind: &str) -> Result<Option<Vec<u8>>> {
         Ok(sqlx::query_scalar!(
             "SELECT data_blob FROM raw_stream WHERE raw_activity_id = ? AND kind = ?",

@@ -1,0 +1,95 @@
+---
+source: crates/connectors/tests/hae_fixtures.rs
+expression: p
+---
+{
+  "daily": [],
+  "workouts": [
+    {
+      "raw": {
+        "source": "apple_health",
+        "source_id": "6F1A2C3D-0001-4E5F-8A9B-111111111111",
+        "start_utc": "2026-12-01T15:00:00Z",
+        "end_utc": "2026-12-01T15:46:10Z",
+        "sport_raw": "Outdoor Run",
+        "sport_family": "Run",
+        "distance_m": 8020.0,
+        "moving_s": 2740.0,
+        "elapsed_s": 2770.0,
+        "avg_hr": 149.0,
+        "max_hr": 171.0,
+        "kj": 2561.8632,
+        "strain": null,
+        "zone_time": null,
+        "hr_detail": "samples",
+        "source_app": "Apple Watch"
+      },
+      "hr_samples": "46 samples"
+    },
+    {
+      "raw": {
+        "source": "apple_health",
+        "source_id": "6F1A2C3D-0002-4E5F-8A9B-222222222222",
+        "start_utc": "2026-12-01T15:00:05Z",
+        "end_utc": "2026-12-01T15:46:00Z",
+        "sport_raw": "Running",
+        "sport_family": "Run",
+        "distance_m": 8030.626560000001,
+        "moving_s": 2735.0,
+        "elapsed_s": 2755.0,
+        "avg_hr": null,
+        "max_hr": null,
+        "kj": 2468.56,
+        "strain": null,
+        "zone_time": null,
+        "hr_detail": "none",
+        "source_app": "Strava"
+      },
+      "hr_samples": "0 samples"
+    },
+    {
+      "raw": {
+        "source": "apple_health",
+        "source_id": "6F1A2C3D-0003-4E5F-8A9B-333333333333",
+        "start_utc": "2026-12-01T14:59:40Z",
+        "end_utc": "2026-12-01T15:46:30Z",
+        "sport_raw": "Running",
+        "sport_family": "Run",
+        "distance_m": null,
+        "moving_s": 2810.0,
+        "elapsed_s": 2810.0,
+        "avg_hr": 148.0,
+        "max_hr": null,
+        "kj": 2510.0,
+        "strain": null,
+        "zone_time": null,
+        "hr_detail": "summary",
+        "source_app": "WHOOP"
+      },
+      "hr_samples": "0 samples"
+    },
+    {
+      "raw": {
+        "source": "apple_health",
+        "source_id": "6F1A2C3D-0004-4E5F-8A9B-444444444444",
+        "start_utc": "2026-12-01T02:10:00Z",
+        "end_utc": "2026-12-01T02:55:00Z",
+        "sport_raw": "Traditional Strength Training",
+        "sport_family": "Strength",
+        "distance_m": null,
+        "moving_s": 2700.0,
+        "elapsed_s": 2700.0,
+        "avg_hr": 118.0,
+        "max_hr": 151.0,
+        "kj": 1004.1600000000001,
+        "strain": null,
+        "zone_time": null,
+        "hr_detail": "summary",
+        "source_app": "Apple Watch"
+      },
+      "hr_samples": "0 samples"
+    }
+  ],
+  "skipped_metrics": [],
+  "bad_points": 1
+}

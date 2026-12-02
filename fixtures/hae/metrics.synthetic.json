@@ -1,0 +1,259 @@
+{
+ "data": {
+  "metrics": [
+   {
+    "name": "active_energy",
+    "units": "kcal",
+    "data": [
+     {
+      "date": "2026-11-30 00:00:00 -0800",
+      "qty": 712.4,
+      "source": "Apple Watch"
+     },
+     {
+      "date": "2026-12-01 00:00:00 -0800",
+      "qty": 455.0,
+      "source": "Apple Watch"
+     },
+     {
+      "date": "2026-12-01 00:00:00 -0800",
+      "qty": 380.0,
+      "source": "WHOOP"
+     }
+    ]
+   },
+   {
+    "name": "basal_energy_burned",
+    "units": "kcal",
+    "data": [
+     {
+      "date": "2026-11-30 00:00:00 -0800",
+      "qty": 1712.0,
+      "source": "Apple Watch"
+     },
+     {
+      "date": "2026-12-01 00:00:00 -0800",
+      "qty": 1698.5,
+      "source": "Apple Watch"
+     }
+    ]
+   },
+   {
+    "name": "step_count",
+    "units": "count",
+    "data": [
+     {
+      "date": "2026-11-30 00:00:00 -0800",
+      "qty": 12034,
+      "source": "iPhone"
+     },
+     {
+      "date": "2026-12-01 00:00:00 -0800",
+      "qty": 8450,
+      "source": "iPhone"
+     }
+    ]
+   },
+   {
+    "name": "resting_heart_rate",
+    "units": "count/min",
+    "data": [
+     {
+      "date": "2026-11-30 00:00:00 -0800",
+      "qty": 49,
+      "source": "Apple Watch"
+     },
+     {
+      "date": "2026-12-01 00:00:00 -0800",
+      "qty": 51,
+      "source": "Apple Watch"
+     },
+     {
+      "date": "2026-12-01 00:00:00 -0800",
+      "qty": 50,
+      "source": "WHOOP"
+     }
+    ]
+   },
+   {
+    "name": "heart_rate_variability",
+    "units": "ms",
+    "data": [
+     {
+      "date": "2026-11-30 00:00:00 -0800",
+      "qty": 62.3,
+      "source": "Apple Watch"
+     },
+     {
+      "date": "2026-12-01 00:00:00 -0800",
+      "qty": 58.1,
+      "source": "Apple Watch"
+     }
+    ]
+   },
+   {
+    "name": "vo2_max",
+    "units": "ml/(kg\u00b7min)",
+    "data": [
+     {
+      "date": "2026-11-30 00:00:00 -0800",
+      "qty": 51.2,
+      "source": "Apple Watch"
+     }
+    ]
+   },
+   {
+    "name": "weight_body_mass",
+    "units": "kg",
+    "data": [
+     {
+      "date": "2026-11-30 00:00:00 -0800",
+      "qty": 78.4,
+      "source": "MacroFactor"
+     },
+     {
+      "date": "2026-12-01 00:00:00 -0800",
+      "qty": 78.1,
+      "source": "MacroFactor"
+     }
+    ]
+   },
+   {
+    "name": "body_fat_percentage",
+    "units": "%",
+    "data": [
+     {
+      "date": "2026-11-30 00:00:00 -0800",
+      "qty": 15.2,
+      "source": "MacroFactor"
+     }
+    ]
+   },
+   {
+    "name": "dietary_energy",
+    "units": "kcal",
+    "data": [
+     {
+      "date": "2026-11-30 00:00:00 -0800",
+      "qty": 2650.0,
+      "source": "MacroFactor"
+     },
+     {
+      "date": "2026-12-01 00:00:00 -0800",
+      "qty": 2410.0,
+      "source": "MacroFactor"
+     }
+    ]
+   },
+   {
+    "name": "protein",
+    "units": "g",
+    "data": [
+     {
+      "date": "2026-11-30 00:00:00 -0800",
+      "qty": 168.0,
+      "source": "MacroFactor"
+     },
+     {
+      "date": "2026-12-01 00:00:00 -0800",
+      "qty": 155.5,
+      "source": "MacroFactor"
+     }
+    ]
+   },
+   {
+    "name": "carbohydrates",
+    "units": "g",
+    "data": [
+     {
+      "date": "2026-11-30 00:00:00 -0800",
+      "qty": 310.0,
+      "source": "MacroFactor"
+     },
+     {
+      "date": "2026-12-01 00:00:00 -0800",
+      "qty": 270.0,
+      "source": "MacroFactor"
+     }
+    ]
+   },
+   {
+    "name": "total_fat",
+    "units": "g",
+    "data": [
+     {
+      "date": "2026-11-30 00:00:00 -0800",
+      "qty": 78.0,
+      "source": "MacroFactor"
+     },
+     {
+      "date": "2026-12-01 00:00:00 -0800",
+      "qty": 74.0,
+      "source": "MacroFactor"
+     }
+    ]
+   },
+   {
+    "name": "fiber",
+    "units": "g",
+    "data": [
+     {
+      "date": "2026-11-30 00:00:00 -0800",
+      "qty": 38.0,
+      "source": "MacroFactor"
+     },
+     {
+      "date": "2026-12-01 00:00:00 -0800",
+      "qty": 31.0,
+      "source": "MacroFactor"
+     }
+    ]
+   },
+   {
+    "name": "dietary_water",
+    "units": "mL",
+    "data": [
+     {
+      "date": "2026-11-30 00:00:00 -0800",
+      "qty": 2500,
+      "source": "MacroFactor"
+     }
+    ]
+   },
+   {
+    "name": "sleep_analysis",
+    "units": "hr",
+    "data": [
+     {
+      "date": "2026-12-01 00:00:00 -0800",
+      "totalSleep": 7.42,
+      "asleep": 0,
+      "core": 4.1,
+      "deep": 1.32,
+      "rem": 2.0,
+      "awake": 0.4,
+      "inBed": 7.9,
+      "sleepStart": "2026-11-30 23:05:00 -0800",
+      "sleepEnd": "2026-12-01 06:40:00 -0800",
+      "inBedStart": "2026-11-30 22:50:00 -0800",
+      "inBedEnd": "2026-12-01 06:45:00 -0800",
+      "source": "Apple Watch"
+     }
+    ]
+   },
+   {
+    "name": "heart_rate",
+    "units": "count/min",
+    "data": [
+     {
+      "date": "2026-11-30 00:00:00 -0800",
+      "Min": 44,
+      "Avg": 71,
+      "Max": 178,
+      "source": "Apple Watch"
+     }
+    ]
+   }
+  ]
+ }
+}

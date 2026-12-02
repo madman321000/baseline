@@ -97,3 +97,15 @@ Source: help.healthyapps.dev/en/health-auto-export/export-format (+ /health-metr
   - Date ranges: Default (yesterday + today), Since Last Sync, Today, Yesterday, Previous 7 Days.
   - History is backfilled with "Manual Upload" and a start/end date.
   - Choose **Export Version 2**. "Summarize Data" on gives daily totals, which is what we want for metrics.
+
+### Baseline's HAE receiver (as implemented)
+
+- `POST /hae/ingest` on `0.0.0.0:{hae_port}` (default 8765), body limit 128 MB, header `X-Baseline-Token` compared in
+  constant time. An empty configured token rejects everything. `GET /health` → `ok` (for testing the automation URL).
+- Responses: `200 {ok, metrics, workouts, bad_points, skipped_metrics}`, `401` wrong/missing token, `400` unparseable
+  JSON (logged to `ingest_log` with status `error`), `500` if the DB write fails.
+- Metrics are aggregated per local day (Sum / Mean / Last by metric) and keyed by the writing app (`source`, e.g.
+  "MacroFactor") so precedence can pick one app per metric later. Workouts become `raw_activity` rows
+  (`source = apple_health`, `source_id = id`); `route` is dropped; `heartRateData` Avg points are stored gzip'd as the
+  `hr_samples` stream for zone computation.
+- Each successful ingest emits `ServerEvent::HaeIngested { window }` so the app recomputes merges only for that UTC window.

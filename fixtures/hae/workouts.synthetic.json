@@ -1,0 +1,498 @@
+{
+ "data": {
+  "workouts": [
+   {
+    "id": "6F1A2C3D-0001-4E5F-8A9B-111111111111",
+    "name": "Outdoor Run",
+    "start": "2026-12-01 07:00:00 -0800",
+    "end": "2026-12-01 07:46:10 -0800",
+    "duration": 2740,
+    "source": {
+     "name": "Apple Watch",
+     "identifier": "com.apple.health"
+    },
+    "location": "Outdoor",
+    "isIndoor": false,
+    "activeEnergyBurned": {
+     "qty": 612.3,
+     "units": "kcal"
+    },
+    "totalEnergy": {
+     "qty": 701.0,
+     "units": "kcal"
+    },
+    "distance": {
+     "qty": 8.02,
+     "units": "km"
+    },
+    "heartRate": {
+     "min": {
+      "qty": 98,
+      "units": "count/min"
+     },
+     "avg": {
+      "qty": 149,
+      "units": "count/min"
+     },
+     "max": {
+      "qty": 171,
+      "units": "count/min"
+     }
+    },
+    "avgHeartRate": {
+     "qty": 149,
+     "units": "count/min"
+    },
+    "maxHeartRate": {
+     "qty": 171,
+     "units": "count/min"
+    },
+    "heartRateData": [
+     {
+      "date": "2026-12-01 07:00:00 -0800",
+      "Min": 100,
+      "Avg": 110,
+      "Max": 120,
+      "units": "count/min",
+      "source": "Apple Watch"
+     },
+     {
+      "date": "2026-12-01 07:01:00 -0800",
+      "Min": 101,
+      "Avg": 112,
+      "Max": 122,
+      "units": "count/min",
+      "source": "Apple Watch"
+     },
+     {
+      "date": "2026-12-01 07:02:00 -0800",
+      "Min": 102,
+      "Avg": 114,
+      "Max": 124,
+      "units": "count/min",
+      "source": "Apple Watch"
+     },
+     {
+      "date": "2026-12-01 07:03:00 -0800",
+      "Min": 103,
+      "Avg": 116,
+      "Max": 126,
+      "units": "count/min",
+      "source": "Apple Watch"
+     },
+     {
+      "date": "2026-12-01 07:04:00 -0800",
+      "Min": 104,
+      "Avg": 118,
+      "Max": 128,
+      "units": "count/min",
+      "source": "Apple Watch"
+     },
+     {
+      "date": "2026-12-01 07:05:00 -0800",
+      "Min": 105,
+      "Avg": 120,
+      "Max": 130,
+      "units": "count/min",
+      "source": "Apple Watch"
+     },
+     {
+      "date": "2026-12-01 07:06:00 -0800",
+      "Min": 106,
+      "Avg": 122,
+      "Max": 132,
+      "units": "count/min",
+      "source": "Apple Watch"
+     },
+     {
+      "date": "2026-12-01 07:07:00 -0800",
+      "Min": 107,
+      "Avg": 124,
+      "Max": 134,
+      "units": "count/min",
+      "source": "Apple Watch"
+     },
+     {
+      "date": "2026-12-01 07:08:00 -0800",
+      "Min": 108,
+      "Avg": 126,
+      "Max": 136,
+      "units": "count/min",
+      "source": "Apple Watch"
+     },
+     {
+      "date": "2026-12-01 07:09:00 -0800",
+      "Min": 109,
+      "Avg": 128,
+      "Max": 138,
+      "units": "count/min",
+      "source": "Apple Watch"
+     },
+     {
+      "date": "2026-12-01 07:10:00 -0800",
+      "Min": 110,
+      "Avg": 130,
+      "Max": 140,
+      "units": "count/min",
+      "source": "Apple Watch"
+     },
+     {
+      "date": "2026-12-01 07:11:00 -0800",
+      "Min": 111,
+      "Avg": 132,
+      "Max": 142,
+      "units": "count/min",
+      "source": "Apple Watch"
+     },
+     {
+      "date": "2026-12-01 07:12:00 -0800",
+      "Min": 112,
+      "Avg": 134,
+      "Max": 144,
+      "units": "count/min",
+      "source": "Apple Watch"
+     },
+     {
+      "date": "2026-12-01 07:13:00 -0800",
+      "Min": 113,
+      "Avg": 136,
+      "Max": 146,
+      "units": "count/min",
+      "source": "Apple Watch"
+     },
+     {
+      "date": "2026-12-01 07:14:00 -0800",
+      "Min": 114,
+      "Avg": 138,
+      "Max": 148,
+      "units": "count/min",
+      "source": "Apple Watch"
+     },
+     {
+      "date": "2026-12-01 07:15:00 -0800",
+      "Min": 115,
+      "Avg": 140,
+      "Max": 150,
+      "units": "count/min",
+      "source": "Apple Watch"
+     },
+     {
+      "date": "2026-12-01 07:16:00 -0800",
+      "Min": 116,
+      "Avg": 142,
+      "Max": 152,
+      "units": "count/min",
+      "source": "Apple Watch"
+     },
+     {
+      "date": "2026-12-01 07:17:00 -0800",
+      "Min": 117,
+      "Avg": 144,
+      "Max": 154,
+      "units": "count/min",
+      "source": "Apple Watch"
+     },
+     {
+      "date": "2026-12-01 07:18:00 -0800",
+      "Min": 118,
+      "Avg": 146,
+      "Max": 156,
+      "units": "count/min",
+      "source": "Apple Watch"
+     },
+     {
+      "date": "2026-12-01 07:19:00 -0800",
+      "Min": 119,
+      "Avg": 148,
+      "Max": 158,
+      "units": "count/min",
+      "source": "Apple Watch"
+     },
+     {
+      "date": "2026-12-01 07:20:00 -0800",
+      "Min": 120,
+      "Avg": 150,
+      "Max": 160,
+      "units": "count/min",
+      "source": "Apple Watch"
+     },
+     {
+      "date": "2026-12-01 07:21:00 -0800",
+      "Min": 121,
+      "Avg": 151,
+      "Max": 162,
+      "units": "count/min",
+      "source": "Apple Watch"
+     },
+     {
+      "date": "2026-12-01 07:22:00 -0800",
+      "Min": 122,
+      "Avg": 152,
+      "Max": 164,
+      "units": "count/min",
+      "source": "Apple Watch"
+     },
+     {
+      "date": "2026-12-01 07:23:00 -0800",
+      "Min": 123,
+      "Avg": 153,
+      "Max": 166,
+      "units": "count/min",
+      "source": "Apple Watch"
+     },
+     {
+      "date": "2026-12-01 07:24:00 -0800",
+      "Min": 124,
+      "Avg": 154,
+      "Max": 168,
+      "units": "count/min",
+      "source": "Apple Watch"
+     },
+     {
+      "date": "2026-12-01 07:25:00 -0800",
+      "Min": 125,
+      "Avg": 150,
+      "Max": 170,
+      "units": "count/min",
+      "source": "Apple Watch"
+     },
+     {
+      "date": "2026-12-01 07:26:00 -0800",
+      "Min": 126,
+      "Avg": 151,
+      "Max": 172,
+      "units": "count/min",
+      "source": "Apple Watch"
+     },
+     {
+      "date": "2026-12-01 07:27:00 -0800",
+      "Min": 127,
+      "Avg": 152,
+      "Max": 174,
+      "units": "count/min",
+      "source": "Apple Watch"
+     },
+     {
+      "date": "2026-12-01 07:28:00 -0800",
+      "Min": 128,
+      "Avg": 153,
+      "Max": 176,
+      "units": "count/min",
+      "source": "Apple Watch"
+     },
+     {
+      "date": "2026-12-01 07:29:00 -0800",
+      "Min": 129,
+      "Avg": 154,
+      "Max": 178,
+      "units": "count/min",
+      "source": "Apple Watch"
+     },
+     {
+      "date": "2026-12-01 07:30:00 -0800",
+      "Min": 130,
+      "Avg": 150,
+      "Max": 180,
+      "units": "count/min",
+      "source": "Apple Watch"
+     },
+     {
+      "date": "2026-12-01 07:31:00 -0800",
+      "Min": 131,
+      "Avg": 151,
+      "Max": 182,
+      "units": "count/min",
+      "source": "Apple Watch"
+     },
+     {
+      "date": "2026-12-01 07:32:00 -0800",
+      "Min": 132,
+      "Avg": 152,
+      "Max": 184,
+      "units": "count/min",
+      "source": "Apple Watch"
+     },
+     {
+      "date": "2026-12-01 07:33:00 -0800",
+      "Min": 133,
+      "Avg": 153,
+      "Max": 186,
+      "units": "count/min",
+      "source": "Apple Watch"
+     },
+     {
+      "date": "2026-12-01 07:34:00 -0800",
+      "Min": 134,
+      "Avg": 154,
+      "Max": 188,
+      "units": "count/min",
+      "source": "Apple Watch"
+     },
+     {
+      "date": "2026-12-01 07:35:00 -0800",
+      "Min": 135,
+      "Avg": 150,
+      "Max": 190,
+      "units": "count/min",
+      "source": "Apple Watch"
+     },
+     {
+      "date": "2026-12-01 07:36:00 -0800",
+      "Min": 136,
+      "Avg": 151,
+      "Max": 192,
+      "units": "count/min",
+      "source": "Apple Watch"
+     },
+     {
+      "date": "2026-12-01 07:37:00 -0800",
+      "Min": 137,
+      "Avg": 152,
+      "Max": 194,
+      "units": "count/min",
+      "source": "Apple Watch"
+     },
+     {
+      "date": "2026-12-01 07:38:00 -0800",
+      "Min": 138,
+      "Avg": 153,
+      "Max": 196,
+      "units": "count/min",
+      "source": "Apple Watch"
+     },
+     {
+      "date": "2026-12-01 07:39:00 -0800",
+      "Min": 139,
+      "Avg": 154,
+      "Max": 198,
+      "units": "count/min",
+      "source": "Apple Watch"
+     },
+     {
+      "date": "2026-12-01 07:40:00 -0800",
+      "Min": 140,
+      "Avg": 150,
+      "Max": 200,
+      "units": "count/min",
+      "source": "Apple Watch"
+     },
+     {
+      "date": "2026-12-01 07:41:00 -0800",
+      "Min": 141,
+      "Avg": 151,
+      "Max": 202,
+      "units": "count/min",
+      "source": "Apple Watch"
+     },
+     {
+      "date": "2026-12-01 07:42:00 -0800",
+      "Min": 142,
+      "Avg": 152,
+      "Max": 204,
+      "units": "count/min",
+      "source": "Apple Watch"
+     },
+     {
+      "date": "2026-12-01 07:43:00 -0800",
+      "Min": 143,
+      "Avg": 153,
+      "Max": 206,
+      "units": "count/min",
+      "source": "Apple Watch"
+     },
+     {
+      "date": "2026-12-01 07:44:00 -0800",
+      "Min": 144,
+      "Avg": 154,
+      "Max": 208,
+      "units": "count/min",
+      "source": "Apple Watch"
+     },
+     {
+      "date": "2026-12-01 07:45:00 -0800",
+      "Min": 145,
+      "Avg": 150,
+      "Max": 210,
+      "units": "count/min",
+      "source": "Apple Watch"
+     }
+    ],
+    "route": [
+     {
+      "lat": 0,
+      "lon": 0
+     }
+    ]
+   },
+   {
+    "id": "6F1A2C3D-0002-4E5F-8A9B-222222222222",
+    "name": "Running",
+    "start": "2026-12-01 07:00:05 -0800",
+    "end": "2026-12-01 07:46:00 -0800",
+    "duration": 2735,
+    "source": {
+     "name": "Strava",
+     "identifier": "com.strava.stravaride"
+    },
+    "distance": {
+     "qty": 4.99,
+     "units": "mi"
+    },
+    "activeEnergyBurned": {
+     "qty": 590,
+     "units": "kcal"
+    }
+   },
+   {
+    "id": "6F1A2C3D-0003-4E5F-8A9B-333333333333",
+    "name": "Running",
+    "start": "2026-12-01 06:59:40 -0800",
+    "end": "2026-12-01 07:46:30 -0800",
+    "duration": 2810,
+    "source": {
+     "name": "WHOOP",
+     "identifier": "com.whoop.app"
+    },
+    "avgHeartRate": {
+     "qty": 148,
+     "units": "count/min"
+    },
+    "activeEnergyBurned": {
+     "qty": 2510,
+     "units": "kJ"
+    }
+   },
+   {
+    "id": "6F1A2C3D-0004-4E5F-8A9B-444444444444",
+    "name": "Traditional Strength Training",
+    "start": "2026-11-30 18:10:00 -0800",
+    "end": "2026-11-30 18:55:00 -0800",
+    "duration": 2700,
+    "source": {
+     "name": "Apple Watch",
+     "identifier": "com.apple.health"
+    },
+    "activeEnergyBurned": {
+     "qty": 240,
+     "units": "kcal"
+    },
+    "heartRate": {
+     "avg": {
+      "qty": 118,
+      "units": "count/min"
+     },
+     "max": {
+      "qty": 151,
+      "units": "count/min"
+     }
+    }
+   },
+   {
+    "id": "broken",
+    "name": "Running",
+    "start": "not a date",
+    "end": "2026-12-01 07:46:00 -0800"
+   }
+  ]
+ }
+}

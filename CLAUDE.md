@@ -80,6 +80,6 @@ Data flow: connectors → `raw_*` tables → `core::dedup` → `activity` (+ `ac
 - Sum the same daily metric across sources (pick one source by precedence).
 
 ## Connector status
-- **HAE**: `POST /hae/ingest`, JSON export format v2. Metrics + workouts. Source filtering at merge time.
+- **HAE**: `POST /hae/ingest` (`crates/server/src/hae.rs`), JSON export format v2, parser in `connectors/src/hae/`. Metrics + workouts (+ HR samples stream). Fixtures are synthetic until a real scrubbed export is captured. Source-app filtering at merge time.
 - **Strava**: OAuth (localhost callback), rate-limit aware (`X-RateLimit-*`, `X-ReadRateLimit-*`), cursor-resumed backfill.
 - **WHOOP**: OAuth v2 API, `offline` scope for refresh tokens, `nextToken` pagination (limit ≤ 25).

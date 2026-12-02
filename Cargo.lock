@@ -232,8 +232,16 @@ name = "baseline-server"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "baseline-connectors",
+ "baseline-core",
+ "baseline-store",
+ "chrono",
+ "http-body-util",
+ "serde",
+ "serde_json",
  "thiserror 2.0.21",
  "tokio",
+ "tower",
  "tracing",
 ]
 
@@ -243,6 +251,7 @@ version = "0.1.0"
 dependencies = [
  "baseline-core",
  "chrono",
+ "flate2",
  "serde",
  "serde_json",
  "sqlx",
