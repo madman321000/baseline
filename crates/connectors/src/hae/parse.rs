@@ -66,6 +66,10 @@ pub struct HaeParsed {
     pub skipped_workouts: Vec<String>,
     /// Data points / workouts that could not be parsed or had impossible values.
     pub bad_points: usize,
+    /// Metrics sent as individual readings while "Summarize Data" is set on: Baseline's setting likely
+    /// doesn't match HAE's (a lone midnight bucket would then be taken for a whole day).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub unsummarized: Vec<String>,
 }
 
 impl HaeParsed {
@@ -262,7 +266,7 @@ fn mark_summaries(
     points: &mut [MetricPoint],
     local_times: &[chrono::NaiveTime],
     opts: ParseOptions,
-) {
+) -> bool {
     use std::collections::{BTreeMap, BTreeSet};
     let mut by_app: BTreeMap<String, (bool, BTreeSet<NaiveDate>)> = BTreeMap::new();
     for (p, t) in points.iter().zip(local_times) {
@@ -274,6 +278,7 @@ fn mark_summaries(
     for p in points.iter_mut() {
         p.summary = opts.summarized && by_app.get(&p.source_app).is_some_and(|e| e.0);
     }
+    opts.summarized && by_app.values().any(|e| !e.0)
 }
 
 /// [`parse_export_with`] with HAE's default setup (Summarize Data on).
@@ -359,7 +364,9 @@ pub fn parse_export_with(body: &[u8], opts: ParseOptions) -> Result<HaeParsed, H
                 false,
             ));
         }
-        mark_summaries(&mut pts, &local_times, opts);
+        if mark_summaries(&mut pts, &local_times, opts) {
+            out.unsummarized.push(name.to_string());
+        }
         out.points.extend(pts);
     }
 
@@ -402,6 +409,16 @@ fn parse_sleep(data: &[Value], out: &mut HaeParsed) {
             match end {
                 Some(e) if total_h.is_finite() && (0.0..=24.0).contains(&total_h) => {
                     let day = e.date_naive();
+                    // Several summarized entries for one app and wake day (a night and a nap) add up.
+                    if let Some(prev) = out.points.iter_mut().find(|q| {
+                        q.metric == metric::SLEEP_S
+                            && q.summary
+                            && q.source_app == app
+                            && q.date_local == day
+                    }) {
+                        prev.value += total_h * 3600.0;
+                        continue;
+                    }
                     let key = day
                         .and_time(chrono::NaiveTime::MIN)
                         .and_local_timezone(*e.offset());
@@ -745,5 +762,35 @@ mod tests {
         let off = parse_export_with(body, ParseOptions { summarized: false }).unwrap();
         assert!(!off.points[0].summary);
         assert!(parse_export(body).unwrap().points[0].summary);
+    }
+
+    #[test]
+    fn readings_with_summarize_on_are_reported() {
+        let body = br#"{"data":{"metrics":[{"name":"dietary_energy","units":"kcal","data":[
+            {"date":"2026-12-01 00:00:00 -0800","qty":1200,"source":"A"},
+            {"date":"2026-12-01 10:00:00 -0800","qty":300,"source":"B"}]}]}}"#;
+        assert_eq!(
+            parse_export(body).unwrap().unsummarized,
+            vec!["dietary_energy"]
+        );
+        let off = parse_export_with(body, ParseOptions { summarized: false }).unwrap();
+        assert!(off.unsummarized.is_empty());
+    }
+
+    #[test]
+    fn night_and_nap_summaries_on_one_day_add_up() {
+        let body = br#"{"data":{"metrics":[{"name":"sleep_analysis","units":"hr","data":[
+            {"date":"2026-12-02 00:00:00 -0800","totalSleep":7.0,"sleepStart":"2026-12-01 23:00:00 -0800",
+             "sleepEnd":"2026-12-02 06:30:00 -0800","source":"Apple Watch"},
+            {"date":"2026-12-02 00:00:00 -0800","totalSleep":1.0,"sleepStart":"2026-12-02 13:00:00 -0800",
+             "sleepEnd":"2026-12-02 14:10:00 -0800","source":"Apple Watch"}]}]}}"#;
+        let p = parse_export(body).unwrap();
+        let sleep: Vec<f64> = p
+            .points
+            .iter()
+            .filter(|x| x.metric == metric::SLEEP_S)
+            .map(|x| x.value)
+            .collect();
+        assert_eq!(sleep, vec![8.0 * 3600.0]);
     }
 }

@@ -101,7 +101,12 @@ pub const SUMMARIZE_SETTING: &str = "hae.summarize";
 
 async fn summarize_setting(state: &ServerState) -> bool {
     match state.store.get_setting(SUMMARIZE_SETTING).await {
-        Ok(v) => v.as_deref() != Some("off"),
+        Ok(v) => !v.is_some_and(|v| {
+            matches!(
+                v.trim().to_ascii_lowercase().as_str(),
+                "off" | "false" | "0" | "no"
+            )
+        }),
         Err(e) => {
             tracing::warn!("reading {SUMMARIZE_SETTING}: {e}");
             true
@@ -150,6 +155,13 @@ async fn ingest(State(state): State<ServerState>, headers: HeaderMap, body: Byte
     }
     let (metrics, workouts) = (parsed.points.len(), parsed.workouts.len());
     let mut notes: Vec<String> = Vec::new();
+    if !parsed.unsummarized.is_empty() {
+        tracing::warn!(
+            metrics = ?parsed.unsummarized,
+            "HAE sent individual readings while Summarize Data is set on in Baseline; \
+             match the setting to HAE's toggle"
+        );
+    }
     if parsed.bad_points > 0 {
         notes.push(format!(
             "{} unparseable or impossible points",
@@ -193,6 +205,7 @@ async fn ingest(State(state): State<ServerState>, headers: HeaderMap, body: Byte
             "bad_points": parsed.bad_points,
             "skipped_metrics": parsed.skipped_metrics,
             "skipped_workouts": parsed.skipped_workouts,
+            "unsummarized": parsed.unsummarized,
             "warning": warning,
         })),
     )
@@ -578,5 +591,16 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(steps_on(&s, 2).await, vec![1512.0]);
+    }
+
+    #[tokio::test]
+    async fn summarize_setting_off_is_parsed_leniently() {
+        for v in [" Off", "OFF", "false", "0", "no"] {
+            let (s, _rx) = state("secret").await;
+            s.store.set_setting(SUMMARIZE_SETTING, v).await.unwrap();
+            assert!(!summarize_setting(&s).await, "{v:?}");
+        }
+        let (s, _rx) = state("secret").await;
+        assert!(summarize_setting(&s).await, "default on");
     }
 }

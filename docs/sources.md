@@ -177,9 +177,14 @@ Source: help.healthyapps.dev/en/health-auto-export/export-format (+ /health-metr
 - **Metric samples are stored one by one** (`metric_point`, keyed by metric, writing app, start, end) and every
   touched day is recomputed from all stored samples (`core::aggregate`: Sum / Mean / latest-timestamp Last).
   So a day split across requests or batches adds up, and re-sending the same samples is idempotent.
-  - A metric's points in one payload count as **day summaries** when all are stamped local 00:00:00 with at most
-    one per (day, app) — HAE's "Summarize Data" shape; otherwise they are individual readings. For one
-    (metric, app, day) only the kind received last is kept, so summaries and readings never add up.
+  - Baseline's **Summarize Data** setting (`hae.summarize`, Settings screen; default on) must match HAE's toggle.
+    With it on, a metric's points from one app in one payload count as **day summaries** when all are stamped
+    local 00:00:00 with at most one per day — decided per (metric, app); otherwise they are individual
+    readings. With it off, everything is a reading (a lone 00:00 hourly bucket is never taken for a day). A
+    summary owns its whole day: for one (metric, app, day) only the kind received last is kept, so summaries
+    and readings never add up. If readings arrive while the setting is on, the response's `unsummarized` lists
+    those metrics and a warning is logged (the settings likely differ).
+  - Several summarized sleep entries from one app for one wake day (a night and a nap) are added up.
   - A sample re-sent with a different local day (the phone changed time zone) moves; both days are recomputed,
     and a day left without samples loses its value.
   - A summarized night is keyed on its wake-up day, so a re-export with a moved `sleepStart` replaces it.

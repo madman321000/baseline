@@ -27,6 +27,8 @@ pub const CURSOR: &str = "through";
 pub const MAX_HR_SETTING: &str = "whoop.max_hr";
 pub const WINDOW_DAYS: i64 = 30;
 pub const OVERLAP_DAYS: i64 = 14;
+/// Sleeps are read this far before a run's start, so the first night in the window is seen whole.
+pub const SLEEP_LOOKBACK_H: i64 = 48;
 /// More pages than this in one 30-day window (25 records each) means paging is broken.
 pub const MAX_PAGES: usize = 200;
 /// The most recent sleep's `timezone_offset`, for dating recoveries whose sleep isn't at hand.
@@ -118,8 +120,20 @@ async fn run(
     // Sleeps by wake date, deduplicated by id across windows: (asleep s, perf %, duration s).
     type Night = HashMap<String, (Option<f64>, Option<f64>, f64)>;
     let mut nights: BTreeMap<NaiveDate, Night> = BTreeMap::new();
+    // Sleeps are read from [`SLEEP_LOOKBACK_H`] before the run's start so a night split into several
+    // sleeps is seen whole; a date whose night could have begun before that is not written (it was
+    // written whole by an earlier run).
+    let sleep_floor = from - Duration::hours(SLEEP_LOOKBACK_H);
+    let complete = |d: NaiveDate| {
+        (d - chrono::Days::new(1))
+            .and_hms_opt(0, 0, 0)
+            .is_some_and(|m| m.and_utc() - Duration::hours(14) >= sleep_floor)
+    };
+    let mut first = true;
     while from < opts.now {
         let to = (from + Duration::days(WINDOW_DAYS)).min(opts.now);
+        let sleep_from = if first { sleep_floor } else { from };
+        first = false;
 
         for v in all_pages(client, WORKOUTS, from, to).await? {
             let Some((raw, json)) = parse_workout(&v) else {
@@ -136,7 +150,7 @@ async fn run(
         let mut sleep_day: HashMap<String, NaiveDate> = HashMap::new();
         let mut touched = Vec::new();
         let mut newest: Option<(DateTime<Utc>, String)> = None;
-        for v in all_pages(client, SLEEPS, from, to).await? {
+        for v in all_pages(client, SLEEPS, sleep_from, to).await? {
             let start = v
                 .get("start")
                 .and_then(|t| t.as_str())
@@ -145,7 +159,11 @@ async fn run(
                 .get("end")
                 .and_then(|t| t.as_str())
                 .and_then(|t| t.parse::<DateTime<Utc>>().ok());
-            if let (Some(e), Some(tz)) = (end, v.get("timezone_offset").and_then(|t| t.as_str())) {
+            let tz = v
+                .get("timezone_offset")
+                .and_then(|t| t.as_str())
+                .filter(|t| valid_offset(t));
+            if let (Some(e), Some(tz)) = (end, tz) {
                 if newest.as_ref().is_none_or(|(t, _)| e > *t) {
                     newest = Some((e, tz.to_string()));
                 }
@@ -170,11 +188,16 @@ async fn run(
         touched.sort();
         touched.dedup();
         for date in touched {
+            if !complete(date) {
+                continue;
+            }
             let Some(n) = nights.get(&date) else { continue };
             let asleep: Vec<f64> = n.values().filter_map(|x| x.0).collect();
             let asleep_s = (!asleep.is_empty()).then(|| asleep.iter().sum::<f64>());
+            // Performance of the longest *scored* sleep.
             let perf = n
                 .values()
+                .filter(|x| x.1.is_some())
                 .max_by(|a, b| a.2.total_cmp(&b.2))
                 .and_then(|x| x.1);
             if asleep_s.is_some() || perf.is_some() {
@@ -206,4 +229,11 @@ async fn run(
         from = to;
     }
     Ok(())
+}
+
+/// A WHOOP `timezone_offset` like `"-05:00"`.
+fn valid_offset(tz: &str) -> bool {
+    format!("2000-01-01T00:00:00{tz}")
+        .parse::<DateTime<chrono::FixedOffset>>()
+        .is_ok()
 }
