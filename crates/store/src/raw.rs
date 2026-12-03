@@ -308,6 +308,19 @@ impl Store {
         .await?;
         Ok(rows.into_iter().map(|r| (r.id, r.source_id)).collect())
     }
+
+    /// Raw activity ids of `source` that have a stream of `kind` (for recomputing zone time locally).
+    pub async fn raw_ids_with_stream(&self, source: Source, kind: &str) -> Result<Vec<i64>> {
+        let s = source.as_str();
+        Ok(sqlx::query_scalar!(
+            r#"SELECT r.id as "id!" FROM raw_activity r JOIN raw_stream s ON s.raw_activity_id = r.id
+               WHERE r.source = ? AND s.kind = ? ORDER BY r.id"#,
+            s,
+            kind
+        )
+        .fetch_all(&self.pool)
+        .await?)
+    }
 }
 
 fn gzip_json<T: serde::Serialize>(value: &T) -> Result<Vec<u8>> {

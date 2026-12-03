@@ -199,8 +199,8 @@ async fn backfill_streams_and_zones() {
         r.window,
         Some((t("2026-10-15T17:00:00Z"), t("2026-11-30T07:54:41Z")))
     );
-    // 2026-10-01 → 12-02 in 30-day windows: 3 list calls.
-    assert_eq!(e.calls.load(Ordering::SeqCst), 3);
+    // 2026-10-01 → 12-02 in 30-day windows, each paged until an empty page: 3 × 2 list calls.
+    assert_eq!(e.calls.load(Ordering::SeqCst), 6);
     let raws = e
         .store
         .raw_activities_between(t("2026-10-01T00:00:00Z"), t("2026-12-03T00:00:00Z"))
@@ -223,14 +223,15 @@ async fn backfill_streams_and_zones() {
         .unwrap();
     assert_eq!(s.time.len(), 181);
     assert!(s.best_km_s().is_some());
-    // Second run: only the overlap is re-listed, nothing new, no stream requests.
+    // Second run: only the 7-day overlap is re-listed (one page + the empty page): the 11-30 run is
+    // seen again (an upsert), no stream requests.
     let before = e.calls.load(Ordering::SeqCst);
     let r2 = strava::sync(&e.client, &e.store, &opts("2026-12-02T13:00:00Z"))
         .await
         .unwrap();
-    assert_eq!(e.calls.load(Ordering::SeqCst) - before, 1);
+    assert_eq!(e.calls.load(Ordering::SeqCst) - before, 2);
     assert_eq!(r2.streams, 0);
-    assert_eq!(r2.activities, 0, "the overlap window holds no activity");
+    assert_eq!(r2.activities, 1);
 }
 
 #[tokio::test]

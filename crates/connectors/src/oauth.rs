@@ -11,7 +11,8 @@ use url::Url;
 use crate::error::{excerpt, ConnectorError, Result};
 
 /// Static OAuth settings for one provider. `client_secret` comes from the Keychain at runtime.
-#[derive(Debug, Clone)]
+/// `Debug` redacts the secret.
+#[derive(Clone)]
 pub struct OAuthConfig {
     pub provider: &'static str,
     pub authorize_url: String,
@@ -26,13 +27,41 @@ pub struct OAuthConfig {
     pub extra_authorize_params: Vec<(String, String)>,
 }
 
-/// Persisted token pair.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+/// Persisted token pair. `Debug` redacts the tokens.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub struct TokenSet {
     pub access_token: String,
     pub refresh_token: Option<String>,
     pub expires_at: DateTime<Utc>,
     pub scope: Option<String>,
+}
+
+impl std::fmt::Debug for TokenSet {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TokenSet")
+            .field("access_token", &"<redacted>")
+            .field(
+                "refresh_token",
+                &self.refresh_token.as_ref().map(|_| "<redacted>"),
+            )
+            .field("expires_at", &self.expires_at)
+            .field("scope", &self.scope)
+            .finish()
+    }
+}
+
+impl std::fmt::Debug for OAuthConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("OAuthConfig")
+            .field("provider", &self.provider)
+            .field("authorize_url", &self.authorize_url)
+            .field("token_url", &self.token_url)
+            .field("client_id", &self.client_id)
+            .field("client_secret", &"<redacted>")
+            .field("redirect_uri", &self.redirect_uri)
+            .field("scopes", &self.scopes)
+            .finish_non_exhaustive()
+    }
 }
 
 impl TokenSet {
@@ -388,5 +417,20 @@ mod tests {
         .into_set(now, Some("keep".into()));
         assert_eq!(t.expires_at.timestamp(), 5_000);
         assert_eq!(t.refresh_token.as_deref(), Some("keep"));
+    }
+
+    #[test]
+    fn debug_redacts_secrets() {
+        let t = TokenSet {
+            access_token: "ACCESS-SECRET".into(),
+            refresh_token: Some("REFRESH-SECRET".into()),
+            expires_at: Utc::now(),
+            scope: None,
+        };
+        let cfg = crate::strava::oauth_config("id", "CLIENT-SECRET", "http://x");
+        let out = format!("{t:?} {cfg:?}");
+        for secret in ["ACCESS-SECRET", "REFRESH-SECRET", "CLIENT-SECRET"] {
+            assert!(!out.contains(secret), "{out}");
+        }
     }
 }

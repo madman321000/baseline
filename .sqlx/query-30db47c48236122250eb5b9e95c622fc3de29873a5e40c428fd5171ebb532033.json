@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT r.id as \"id!\" FROM raw_activity r JOIN raw_stream s ON s.raw_activity_id = r.id\n               WHERE r.source = ? AND s.kind = ? ORDER BY r.id",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "raw_activity",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "30db47c48236122250eb5b9e95c622fc3de29873a5e40c428fd5171ebb532033"
+}

@@ -71,7 +71,10 @@ impl StravaClient {
             let now = Utc::now();
             self.rate_lock().update(resp.headers(), now);
             match resp.status() {
-                s if s.is_success() => return Ok(Some(resp.json().await?)),
+                s if s.is_success() => {
+                    let text = resp.text().await?;
+                    return Ok(Some(serde_json::from_str(&text)?));
+                }
                 StatusCode::NOT_FOUND => return Ok(None),
                 StatusCode::TOO_MANY_REQUESTS => {
                     let until = self

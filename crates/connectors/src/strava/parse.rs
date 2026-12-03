@@ -28,7 +28,8 @@ pub fn parse_activity(v: &Value) -> Option<(RawActivity, String)> {
     let sport_raw = a.sport_type.or(a.legacy_type).unwrap_or_default();
     let elapsed = pos(a.elapsed_time);
     let moving = pos(a.moving_time);
-    let dur_s = elapsed.or(moving).unwrap_or(0.0);
+    // A zero elapsed time (seen on manual entries) means unknown: fall back to moving time.
+    let dur_s = elapsed.filter(|v| *v > 0.0).or(moving).unwrap_or(0.0);
     let hr = |x: Option<f64>| {
         if a.has_heartrate {
             x.filter(|v| v.is_finite() && *v > 0.0)

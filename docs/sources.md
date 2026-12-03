@@ -40,18 +40,31 @@ Source: developers.strava.com/docs/rate-limits, /docs/authentication, /docs/refe
 ### Baseline's Strava connector (as implemented)
 
 - Scopes `read,activity:read_all,profile:read_all` (the last for `/athlete/zones`); `approval_prompt=auto`.
-  Redirect `http://127.0.0.1:{oauth_port}/oauth/callback/strava`. Tokens and the client secret live in the
+  Redirect `http://127.0.0.1:{oauth_port}/oauth/callback/strava` (127.0.0.1 rather than `localhost`, which a
+  browser may resolve to ::1 while the listener is IPv4). The granted `scope` on the callback must include
+  `activity:read_all`, else connecting fails with an explanation. Tokens and the client secret live in the
   Keychain; access tokens are refreshed 2 minutes before expiry under a lock, and once more after a 401.
 - **Listing order is not documented**, so sync does not rely on it: `[from, now)` is walked in 30-day windows,
-  oldest first, each paged fully (`per_page=100`), and the cursor `activities_through` advances only past
-  completed windows. Each run re-lists 2 days before the cursor for edits and late uploads. `after`/`before`
-  are treated as exclusive (windows overlap by 1 s).
+  oldest first, each paged **until an empty page** (`per_page=100`; the docs warn a short page need not be the
+  last), and the cursor `activities_through` advances only past completed windows. `after`/`before` are
+  treated as exclusive (windows overlap by 1 s). A cursor ahead of the clock is clamped to now.
+- **No "changed since" filter**: each run re-lists 7 days before the cursor, and once a day 60 days
+  (`rescanned_at`), for edits and late uploads (≈ 1 request per 100 activities). Older late uploads need a reset.
+  Moving the backfill start earlier walks the new range backwards from `backfilled_from`.
+- **Refresh**: Strava returns the *same* access token while it has > 1 h left; the old refresh token is invalid
+  once a new one is issued (persisted before use). Token-response `scope` is space-delimited.
+- Rate-limit tiers: defaults 100 read / 15 min and 1,000 / day (overall 200 / 2,000); apps past "Single Player
+  Mode" get 200 / 2,000 read (400 / 4,000 overall). Limits are read from the headers, so either works. Each
+  usage pair keeps its own observation time; a response without parseable headers changes nothing.
 - Rate limits: usage headers are tracked per response; a request is not sent if it would eat into a 5-request
   reserve of the 15-minute or daily window (short window considered reset at the next quarter hour). A 429 or a
   blocked request ends the run with `paused_until`; the scheduler retries then.
 - Streams `time,distance,heartrate,moving` are fetched newest first (≤ `max_streams` per run), stored gzip'd
   (`streams`), and turned into time/distance in zone with the user's zones or Strava's athlete zones. 404 (no
-  streams) is stored as empty so it isn't requested again.
+  streams) is stored as empty so it isn't requested again. Any other failed stream request (5xx, bad body) is
+  skipped for that run (`stream_errors`) and doesn't block older activities. Athlete zones are fetched at most
+  daily, only when streams are pending; when the zones change (or first arrive), zone time is recomputed
+  from every stored stream locally.
 - `kilojoules` (mechanical work) is stored as expended energy: × 4.184 (see docs/dedup.md). `map` and
   start/end latlng are dropped from the stored payload. A 0 m distance is stored as none.
 

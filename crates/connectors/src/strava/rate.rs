@@ -30,13 +30,12 @@ impl Usage {
     }
 }
 
-/// Last seen usage, overall and read ("non-upload").
+/// Last seen usage, overall and read ("non-upload"), each with when it was observed (to know whether
+/// its windows have rolled over since). A response without parseable headers changes nothing.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct RateState {
-    pub overall: Option<Usage>,
-    pub read: Option<Usage>,
-    /// Observed at (to know whether the 15-minute window has rolled over since).
-    pub seen_at: Option<DateTime<Utc>>,
+    pub overall: Option<(Usage, DateTime<Utc>)>,
+    pub read: Option<(Usage, DateTime<Utc>)>,
 }
 
 /// Requests kept in reserve in each window (for the user's own manual actions, retries).
@@ -55,22 +54,24 @@ pub fn next_utc_midnight(now: DateTime<Utc>) -> DateTime<Utc> {
 impl RateState {
     pub fn update(&mut self, headers: &HeaderMap, now: DateTime<Utc>) {
         let h = |k: &str| headers.get(k).and_then(|v| v.to_str().ok());
-        if let (Some(l), Some(u)) = (h("x-ratelimit-limit"), h("x-ratelimit-usage")) {
-            self.overall = Usage::parse(l, u).or(self.overall);
+        let parsed = |l: &str, u: &str| match (h(l), h(u)) {
+            (Some(l), Some(u)) => Usage::parse(l, u),
+            _ => None,
+        };
+        if let Some(u) = parsed("x-ratelimit-limit", "x-ratelimit-usage") {
+            self.overall = Some((u, now));
         }
-        if let (Some(l), Some(u)) = (h("x-readratelimit-limit"), h("x-readratelimit-usage")) {
-            self.read = Usage::parse(l, u).or(self.read);
+        if let Some(u) = parsed("x-readratelimit-limit", "x-readratelimit-usage") {
+            self.read = Some((u, now));
         }
-        self.seen_at = Some(now);
     }
 
     /// If another read request now would eat into the reserve, when to try again.
     pub fn blocked_until(&self, now: DateTime<Utc>) -> Option<DateTime<Utc>> {
-        let seen = self.seen_at?;
-        let same_quarter = next_quarter_hour(seen) > now;
-        let same_day = next_utc_midnight(seen) > now;
         let mut until: Option<DateTime<Utc>> = None;
-        for u in [self.overall, self.read].into_iter().flatten() {
+        for (u, seen) in [self.overall, self.read].into_iter().flatten() {
+            let same_quarter = next_quarter_hour(seen) > now;
+            let same_day = next_utc_midnight(seen) > now;
             if same_day && u.daily_used + RESERVE >= u.daily_limit {
                 until = until.max(Some(next_utc_midnight(now)));
             } else if same_quarter && u.short_used + RESERVE >= u.short_limit {
@@ -120,7 +121,7 @@ mod tests {
         let mut s = RateState::default();
         assert_eq!(s.blocked_until(now), None);
         s.update(&headers("200,2000", "20,300", "100,1000", "95,300"), now);
-        assert_eq!(s.read.unwrap().short_used, 95);
+        assert_eq!(s.read.unwrap().0.short_used, 95);
         assert_eq!(s.blocked_until(now), Some(t("2026-12-02T10:15:00Z")));
         // After the quarter rolls over, the stale short-window usage no longer blocks.
         assert_eq!(s.blocked_until(t("2026-12-02T10:15:01Z")), None);
@@ -143,5 +144,43 @@ mod tests {
         );
         assert_eq!(s.overall, None);
         assert_eq!(s.read, None);
+    }
+
+    #[test]
+    fn headerless_or_malformed_response_keeps_old_observation_time() {
+        let mut r = RateState::default();
+        r.update(
+            &headers("200,2000", "10,100", "100,1000", "96,100"),
+            t("2026-12-02T10:14:00Z"),
+        );
+        assert_eq!(
+            r.blocked_until(t("2026-12-02T10:14:30Z")),
+            Some(t("2026-12-02T10:15:00Z"))
+        );
+        r.update(&HeaderMap::new(), t("2026-12-02T10:16:00Z"));
+        assert_eq!(
+            r.blocked_until(t("2026-12-02T10:16:00Z")),
+            None,
+            "window rolled over at 10:15"
+        );
+
+        let mut r = RateState::default();
+        r.update(
+            &headers("200,2000", "10,100", "100,1000", "10,996"),
+            t("2026-12-02T23:59:00Z"),
+        );
+        assert_eq!(
+            r.blocked_until(t("2026-12-02T23:59:30Z")),
+            Some(t("2026-12-03T00:00:00Z"))
+        );
+        r.update(
+            &headers("200,2000", "1,1", "100,1000", "garbage"),
+            t("2026-12-03T00:01:00Z"),
+        );
+        assert_eq!(
+            r.blocked_until(t("2026-12-03T00:01:00Z")),
+            None,
+            "daily window reset at midnight"
+        );
     }
 }
