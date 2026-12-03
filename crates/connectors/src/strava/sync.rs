@@ -57,7 +57,7 @@ pub struct SyncReport {
     pub zone_updated: Vec<i64>,
     /// Set when the run stopped early for the rate limit; call again after this time.
     pub paused_until: Option<DateTime<Utc>>,
-    /// Stream requests that failed (skipped this run, retried next run).
+    /// Stream requests that failed (marked `streams_error`, retried after a day).
     pub stream_errors: usize,
 }
 
@@ -172,31 +172,7 @@ async fn run(
             .await?;
     }
 
-    // 3. The backfill start moved earlier: walk the new range newest first, recording progress.
-    if let Some(t) = through {
-        let lo = match cursor(store, BACKFILLED_CURSOR).await? {
-            Some(lo) => lo,
-            None => {
-                // A database from before this cursor existed: what the old setting covered is
-                // unknown, so walk everything before `activities_through` once (upserts are idempotent).
-                store
-                    .set_cursor(Source::Strava, BACKFILLED_CURSOR, &baseline_store::ts(t))
-                    .await?;
-                t
-            }
-        };
-        let mut hi = lo;
-        while opts.backfill_from < hi {
-            let from = (hi - Duration::days(WINDOW_DAYS)).max(opts.backfill_from);
-            list_window(client, store, from, hi, report).await?;
-            store
-                .set_cursor(Source::Strava, BACKFILLED_CURSOR, &baseline_store::ts(from))
-                .await?;
-            hi = from;
-        }
-    }
-
-    // 4. Streams → time in zone. Newest activities first, skipping any that failed in the last day
+    // 3. Streams → time in zone. Newest activities first, skipping any that failed in the last day
     //    (so persistent failures never starve older activities). Nothing to do → no requests.
     let mut missing = Vec::new();
     for (raw_id, strava_id) in store
@@ -230,7 +206,7 @@ async fn run(
                 return Err(e)
             }
             Err(e) => {
-                // Skip this one for now; it is retried next run and doesn't block older activities.
+                // Skip this one for a day so it doesn't block older activities.
                 tracing::warn!(strava_id, "Strava streams failed, skipping for a day: {e}");
                 store
                     .put_stream_json(raw_id, STREAM_ERROR_KIND, &now)
@@ -249,6 +225,32 @@ async fn run(
             report.zone_updated.push(raw_id);
         }
     }
+
+    // 4. The backfill start moved earlier: walk the new range newest first, recording progress.
+    //    Last, so a long (rate-limited) walk never delays new activities or their streams.
+    if let Some(t) = through {
+        let lo = match cursor(store, BACKFILLED_CURSOR).await? {
+            Some(lo) => lo,
+            None => {
+                // A database from before this cursor existed: what the old setting covered is
+                // unknown, so walk everything before `activities_through` once (upserts are idempotent).
+                store
+                    .set_cursor(Source::Strava, BACKFILLED_CURSOR, &baseline_store::ts(t))
+                    .await?;
+                t
+            }
+        };
+        let mut hi = lo;
+        while opts.backfill_from < hi {
+            let from = (hi - Duration::days(WINDOW_DAYS)).max(opts.backfill_from);
+            list_window(client, store, from, hi, report).await?;
+            store
+                .set_cursor(Source::Strava, BACKFILLED_CURSOR, &baseline_store::ts(from))
+                .await?;
+            hi = from;
+        }
+    }
+
     Ok(())
 }
 

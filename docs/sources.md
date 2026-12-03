@@ -51,9 +51,9 @@ Source: developers.strava.com/docs/rate-limits, /docs/authentication, /docs/refe
 - **No "changed since" filter**: each run re-lists 7 days before the cursor. Passes run in this order:
   (1) forward from the overlap to now (the cursor is never lowered); (2) once a day (`rescanned_at`) the 60 days
   before the overlap, for edits and late uploads (≈ 1 request per 100 activities), in its own pass that never
-  moves `activities_through` and is simply redone if interrupted; (3) when the backfill start moved earlier, a
-  walk backwards from `backfilled_from`, saving progress per window. Forward sync always runs first, so a paused
-  backward walk never starves new activities. A database without `backfilled_from` walks everything before
+  moves `activities_through` and is simply redone if interrupted; (3) streams (below); (4) when the backfill
+  start moved earlier, a walk backwards from `backfilled_from`, saving progress per window. The walk runs
+  last, so a long, rate-limited walk never delays new activities or their streams. A database without `backfilled_from` walks everything before
   `activities_through` once. Late uploads older than 60 days need a reset.
 - **Refresh**: Strava returns the *same* access token while it has > 1 h left; the old refresh token is invalid
   once a new one is issued (persisted before use). Token-response `scope` is space-delimited.

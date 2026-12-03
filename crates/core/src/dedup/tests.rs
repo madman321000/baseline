@@ -515,3 +515,103 @@ fn near_locked_matches_sessions_not_mirrors() {
     );
     assert!(!near_locked(&later, &locked));
 }
+
+// ---------------- verifier round 2 ----------------
+
+#[test]
+fn verify2_other_bridge_blocked_any_order() {
+    let mk = || {
+        vec![
+            rec(
+                1,
+                Source::Whoop,
+                SportFamily::Other,
+                "2026-12-01T07:00:00Z",
+                60,
+            ),
+            rec(
+                2,
+                Source::Strava,
+                SportFamily::Run,
+                "2026-12-01T07:00:00Z",
+                40,
+            ),
+            rec(
+                3,
+                Source::AppleHealth,
+                SportFamily::Strength,
+                "2026-12-01T07:15:00Z",
+                40,
+            ),
+        ]
+    };
+    let a = group(&mk());
+    let mut v = mk();
+    v.reverse();
+    let b: Vec<Vec<i64>> = group(&v)
+        .iter()
+        .map(|g| {
+            let mut x: Vec<i64> = g.iter().map(|&i| v[i].raw_id).collect();
+            x.sort();
+            x
+        })
+        .collect();
+    let a: Vec<Vec<i64>> = a
+        .iter()
+        .map(|g| {
+            let c = mk();
+            let mut x: Vec<i64> = g.iter().map(|&i| c[i].raw_id).collect();
+            x.sort();
+            x
+        })
+        .collect();
+    assert_eq!(a, b);
+    assert!(
+        a.iter().all(|g| !(g.contains(&2) && g.contains(&3))),
+        "{a:?}"
+    );
+    // Other joins the closer start (Δ0 with the run), strength stands alone.
+    assert!(a.contains(&vec![1, 2]) && a.contains(&vec![3]), "{a:?}");
+}
+
+/// Two Other records bridged by a Run, then a Strength joins via the second Other: blocked.
+#[test]
+fn verify2_bridge_through_two_others() {
+    let c = vec![
+        rec(
+            1,
+            Source::Strava,
+            SportFamily::Run,
+            "2026-12-01T07:00:00Z",
+            60,
+        ),
+        rec(
+            2,
+            Source::Whoop,
+            SportFamily::Other,
+            "2026-12-01T07:05:00Z",
+            50,
+        ),
+        rec(
+            3,
+            Source::AppleHealth,
+            SportFamily::Other,
+            "2026-12-01T07:14:00Z",
+            46,
+        ),
+        rec(
+            4,
+            Source::AppleHealth,
+            SportFamily::Strength,
+            "2026-12-01T07:20:00Z",
+            40,
+        ),
+    ];
+    let mut c = c;
+    c[3].raw.source_app = Some("Gym".into());
+    let g = group(&c);
+    assert!(
+        g.iter().all(|grp| !(grp.contains(&0) && grp.contains(&3))),
+        "{g:?}"
+    );
+}

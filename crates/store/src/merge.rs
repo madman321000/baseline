@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use baseline_core::dedup::{canonicalize, force_merge, near_locked, Candidate, Merged};
+use baseline_core::dedup::{canonicalize, force_merge, is_mirror, near_locked, Candidate, Merged};
 use baseline_core::metrics::trimp::{session_load, HrParams, LoadMethod};
 use chrono::{DateTime, Duration, Utc};
 use chrono_tz::Tz;
@@ -157,8 +157,17 @@ impl Store {
             raw.extend(members);
         }
         for id in record_ids {
-            if self.raw_activity(*id).await?.is_none() {
+            let Some(r) = self.raw_activity(*id).await? else {
                 return Err(StoreError::Invalid("unknown record"));
+            };
+            if is_mirror(&r.raw) {
+                return Err(StoreError::Invalid("record is a mirror of another source"));
+            }
+            // A record that belongs to another activity is merged by passing that activity's id.
+            if let Some((owner, _)) = self.activity_of_raw(*id).await? {
+                if !activity_ids.contains(&owner) {
+                    return Err(StoreError::Invalid("record belongs to another activity"));
+                }
             }
             raw.insert(*id);
         }

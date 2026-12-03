@@ -92,7 +92,7 @@ impl Store {
             .execute(&mut *tx)
             .await?;
         }
-        let mut ids = Vec::with_capacity(new.len());
+        let mut reuse = Vec::with_capacity(new.len());
         for a in new {
             for rid in &a.raw_ids {
                 let locked = sqlx::query_scalar!(
@@ -108,8 +108,17 @@ impl Store {
             }
             let mut key = a.raw_ids.clone();
             key.sort_unstable();
-            let reuse = old.remove(&key);
-            ids.push(insert_activity_with_id(&mut tx, a, reuse).await?);
+            reuse.push(old.remove(&key));
+        }
+        // Activities keeping their id go in first: a fresh rowid (max + 1) could otherwise take an id
+        // a later entry still needs.
+        let mut ids = vec![0; new.len()];
+        for pass_reuse in [true, false] {
+            for (i, a) in new.iter().enumerate() {
+                if reuse[i].is_some() == pass_reuse {
+                    ids[i] = insert_activity_with_id(&mut tx, a, reuse[i]).await?;
+                }
+            }
         }
         tx.commit().await?;
         Ok(ids)

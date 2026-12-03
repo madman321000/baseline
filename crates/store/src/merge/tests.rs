@@ -1,6 +1,8 @@
 use super::*;
 use crate::test_util::{raw, t};
+use baseline_core::dedup::Candidate;
 use baseline_core::model::{Source, TrimpSex};
+use chrono::Duration;
 
 fn settings() -> MergeSettings {
     MergeSettings {
@@ -305,4 +307,195 @@ async fn malformed_interval_record_is_readable_and_never_lost() {
         .await
         .unwrap();
     assert!(s.raw_activity(bad).await.unwrap().is_some());
+}
+
+// ---------------- verifier round 2 ----------------
+
+async fn up(s: &Store, src: Source, id: &str, a: &str, b: &str) -> i64 {
+    s.upsert_raw_activity(&raw(src, id, a, b), "{}")
+        .await
+        .unwrap()
+}
+
+/// Id reuse vs SQLite rowid allocation: a fresh activity inserted (by start order) before a reused one
+/// takes max(rowid)+1, which can be exactly the id the later activity wants back -> PK conflict.
+#[tokio::test]
+async fn verify2_id_reuse_collides_with_fresh_rowid() {
+    let s = Store::open_in_memory().await.unwrap();
+    // Evening run first -> it gets activity id 1.
+    up(
+        &s,
+        Source::Strava,
+        "eve",
+        "2026-12-01T18:00:00Z",
+        "2026-12-01T18:40:00Z",
+    )
+    .await;
+    s.recompute_merges(
+        t("2026-12-01T18:00:00Z"),
+        t("2026-12-01T18:40:00Z"),
+        &settings(),
+    )
+    .await
+    .unwrap();
+    // Morning run next -> id 2 (evening rebuilt with the same records keeps id 1).
+    up(
+        &s,
+        Source::Strava,
+        "morn",
+        "2026-12-01T07:00:00Z",
+        "2026-12-01T07:30:00Z",
+    )
+    .await;
+    s.recompute_merges(
+        t("2026-12-01T07:00:00Z"),
+        t("2026-12-01T07:30:00Z"),
+        &settings(),
+    )
+    .await
+    .unwrap();
+    // WHOOP for the morning run: new group {morn, whoop} is fresh and inserted first.
+    up(
+        &s,
+        Source::Whoop,
+        "w",
+        "2026-12-01T07:01:00Z",
+        "2026-12-01T07:31:00Z",
+    )
+    .await;
+    let r = s
+        .recompute_merges(
+            t("2026-12-01T07:01:00Z"),
+            t("2026-12-01T07:31:00Z"),
+            &settings(),
+        )
+        .await;
+    assert!(r.is_ok(), "recompute failed: {r:?}");
+}
+
+/// `record_ids` accepts a record that belongs to another activity; the link is moved and the other
+/// activity is left with zero records (a ghost activity still listed and counted).
+#[tokio::test]
+async fn verify2_merge_record_of_other_activity_leaves_ghost() {
+    let s = Store::open_in_memory().await.unwrap();
+    let (_, _, later) = seed(&s).await;
+    s.recompute_merges(
+        t("2026-12-01T00:00:00Z"),
+        t("2026-12-02T00:00:00Z"),
+        &settings(),
+    )
+    .await
+    .unwrap();
+    let acts = all(&s).await;
+    let morning = acts
+        .iter()
+        .find(|a| a.raw_ids.len() == 2)
+        .unwrap()
+        .activity
+        .id;
+    let r = s.merge_activities(&[morning], &[later], &settings()).await;
+    let ghosts: Vec<i64> = all(&s)
+        .await
+        .iter()
+        .filter(|a| a.raw_ids.is_empty())
+        .map(|a| a.activity.id)
+        .collect();
+    assert!(
+        r.is_err() || ghosts.is_empty(),
+        "merge ok={r:?}, zero-link activities {ghosts:?}"
+    );
+}
+
+/// near_locked ignores the same-feed rule: a second Apple Watch workout overlapping a locked Apple
+/// Watch workout is held back, though the same feed never merges automatically.
+#[tokio::test]
+async fn verify2_same_feed_record_is_not_held() {
+    let s = Store::open_in_memory().await.unwrap();
+    let mut a = raw(
+        Source::AppleHealth,
+        "aw1",
+        "2026-12-01T07:00:00Z",
+        "2026-12-01T08:00:00Z",
+    );
+    a.source_app = Some("Apple Watch".into());
+    let a = s.upsert_raw_activity(&a, "{}").await.unwrap();
+    s.merge_activities(&[], &[a], &settings()).await.unwrap(); // keep separate -> locked
+    let mut b = raw(
+        Source::AppleHealth,
+        "aw2",
+        "2026-12-01T07:10:00Z",
+        "2026-12-01T07:50:00Z",
+    );
+    b.source_app = Some("Apple Watch".into());
+    s.upsert_raw_activity(&b, "{}").await.unwrap();
+    let r = s
+        .recompute_merges(
+            t("2026-12-01T00:00:00Z"),
+            t("2026-12-02T00:00:00Z"),
+            &settings(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(r.held_records, 0, "same-feed record held back: {r:?}");
+}
+
+/// Random ingest+recompute sequences end in the same grouping as canonicalize(all) (no locks).
+#[tokio::test]
+async fn verify2_incremental_equals_global() {
+    use baseline_core::dedup::canonicalize;
+    use baseline_core::model::SportFamily;
+    let mut x: u64 = 0x9E37_79B9_7F4A_7C15;
+    let mut rnd = move |n: u64| {
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        x % n
+    };
+    for round in 0..60 {
+        let s = Store::open_in_memory().await.unwrap();
+        let base = t("2026-12-01T06:00:00Z");
+        for k in 0..12 {
+            let src = [Source::Strava, Source::Whoop, Source::AppleHealth][rnd(3) as usize];
+            let start = base + Duration::minutes(rnd(240) as i64) + Duration::days(rnd(3) as i64);
+            let mut r = raw(
+                src,
+                &format!("{round}-{k}"),
+                "2026-12-01T00:00:00Z",
+                "2026-12-01T00:00:00Z",
+            );
+            r.start_utc = start;
+            r.end_utc = start + Duration::minutes(10 + rnd(80) as i64);
+            r.sport_family =
+                [SportFamily::Run, SportFamily::Other, SportFamily::Strength][rnd(3) as usize];
+            if src == Source::AppleHealth {
+                r.source_app = Some(["Apple Watch", "Gym App", "Strava"][rnd(3) as usize].into());
+            }
+            s.upsert_raw_activity(&r, "{}").await.unwrap();
+            s.recompute_merges(r.start_utc, r.end_utc, &settings())
+                .await
+                .unwrap_or_else(|e| panic!("round {round} rec {k}: {e:?}"));
+        }
+        let cands: Vec<Candidate> = s
+            .raw_activities_between(t("2026-11-01T00:00:00Z"), t("2027-01-01T00:00:00Z"))
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|r| Candidate {
+                raw_id: r.id,
+                raw: r.raw,
+            })
+            .collect();
+        let mut want: Vec<Vec<i64>> = canonicalize(&cands)
+            .into_iter()
+            .map(|m| {
+                let mut v = m.raw_ids;
+                v.sort();
+                v
+            })
+            .collect();
+        want.sort();
+        let mut got: Vec<Vec<i64>> = all(&s).await.into_iter().map(|a| a.raw_ids).collect();
+        got.sort();
+        assert_eq!(got, want, "round {round}");
+    }
 }

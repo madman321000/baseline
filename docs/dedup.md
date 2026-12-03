@@ -40,10 +40,11 @@ excluded from matching entirely (they stay in `raw_activity`, unlinked).
 After an ingest, `Store::recompute_merges(from, to)` pads the window by ±1 day (`PAD`), then extends it to
 every member of every **automatic** activity it touches (closure), so a group is never split by the window
 edge. Records linked to a `user_locked` activity are excluded. A record that matches a locked activity's
-record is **held back**: left unlinked (`MergeReport::held_records`) instead of becoming a second activity for
+record from a *different feed* is **held back**: left unlinked (`MergeReport::held_records`) instead of becoming a second activity for
 a session the user curated; the Activities screen asks to add it to that activity or keep it separate. The
 automatic activities in the closure are replaced in one `BEGIN IMMEDIATE` transaction; running it twice yields
-the same groups, and an activity rebuilt with exactly the same records keeps its id.
+the same groups, and an activity rebuilt with exactly the same records keeps its id (those are inserted first,
+so a fresh rowid never takes an id still to be reused).
 
 Recomputes and manual edits read before they write, so they must not run concurrently: the app's runtime
 serialises them behind one lock.
@@ -51,8 +52,8 @@ serialises them behind one lock.
 ## Manual edits
 
 - `merge_activities(ids, records)`: unions the members of the given activities and the given unlinked records
-  into one locked activity. One record alone becomes its own locked activity ("keep separate"). Unknown ids are
-  an error.
+  into one locked activity. One record alone becomes its own locked activity ("keep separate"). Unknown ids,
+  mirror records, and records that belong to an activity not in `ids` are errors (pass that activity instead).
 - `unmerge_activity(id)`: splits an activity into one locked single-record activity per raw member.
 - `reset_activity(id)`: deletes the activity (locked or not) and lets automatic merging rebuild its members.
   Two steps: if the recompute fails, the records stay unlinked until the next recompute over that span.

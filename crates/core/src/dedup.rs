@@ -258,7 +258,11 @@ pub fn force_merge(cands: &[Candidate]) -> Option<Merged> {
 /// record is held back from automatic merging rather than made into a second activity for a session
 /// the user already curated; the user attaches it or keeps it separate.
 pub fn near_locked(c: &Candidate, locked: &[Candidate]) -> bool {
-    !is_mirror(&c.raw) && locked.iter().any(|l| same_session(&c.raw, &l.raw))
+    // Records from the same feed never merge automatically, so they are never held either.
+    !is_mirror(&c.raw)
+        && locked
+            .iter()
+            .any(|l| feed(&c.raw) != feed(&l.raw) && same_session(&c.raw, &l.raw))
 }
 
 /// True if an Apple Health app name is Strava or WHOOP writing into Health (a copy of API data).
