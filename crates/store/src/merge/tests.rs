@@ -159,7 +159,7 @@ async fn manual_unmerge_merge_and_reset() {
         .activity
         .id;
     let id = s
-        .merge_activities(&[evening, whoop_act], &settings())
+        .merge_activities(&[evening, whoop_act], &[], &settings())
         .await
         .unwrap();
     s.recompute_merges(w.0, w.1, &settings()).await.unwrap();
@@ -186,4 +186,123 @@ async fn manual_unmerge_merge_and_reset() {
     );
     assert!(acts.iter().any(|a| a.raw_ids == vec![later]));
     assert!(s.unlinked_raw_ids().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn late_record_next_to_locked_activity_is_held_not_duplicated() {
+    let s = Store::open_in_memory().await.unwrap();
+    let (strava, whoop, _) = seed(&s).await;
+    let w = (t("2026-12-01T00:00:00Z"), t("2026-12-02T00:00:00Z"));
+    s.recompute_merges(w.0, w.1, &settings()).await.unwrap();
+    let pair = all(&s)
+        .await
+        .into_iter()
+        .find(|a| a.raw_ids.len() == 2)
+        .unwrap();
+    let locked = s
+        .merge_activities(&[pair.activity.id], &[], &settings())
+        .await
+        .unwrap();
+
+    // The Apple Watch workout for the same run arrives later.
+    let mut ah = raw(
+        Source::AppleHealth,
+        "ah1",
+        "2026-12-01T07:01:00Z",
+        "2026-12-01T07:29:00Z",
+    );
+    ah.source_app = Some("Apple Watch".into());
+    let ah = s.upsert_raw_activity(&ah, "{}").await.unwrap();
+    let r = s.recompute_merges(w.0, w.1, &settings()).await.unwrap();
+    assert_eq!(r.held_records, 1);
+    let acts = all(&s).await;
+    assert_eq!(acts.len(), 2, "the session is not counted twice: {acts:?}");
+    assert_eq!(s.unlinked_raw_ids().await.unwrap(), vec![ah]);
+
+    // The user adds it to the locked activity.
+    let id = s
+        .merge_activities(&[locked], &[ah], &settings())
+        .await
+        .unwrap();
+    let m = all(&s)
+        .await
+        .into_iter()
+        .find(|a| a.activity.id == id)
+        .unwrap();
+    assert_eq!(m.raw_ids, vec![strava, whoop, ah]);
+    assert!(s.unlinked_raw_ids().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn manual_edits_reject_unknown_ids() {
+    let s = Store::open_in_memory().await.unwrap();
+    seed(&s).await;
+    let w = (t("2026-12-01T00:00:00Z"), t("2026-12-02T00:00:00Z"));
+    s.recompute_merges(w.0, w.1, &settings()).await.unwrap();
+    let a = all(&s).await[0].activity.id;
+    assert!(s
+        .merge_activities(&[a, 987_654], &[], &settings())
+        .await
+        .is_err());
+    assert!(s
+        .merge_activities(&[a], &[987_654], &settings())
+        .await
+        .is_err());
+    assert!(s.unmerge_activity(987_654, &settings()).await.is_err());
+    assert!(
+        !all(&s).await.iter().any(|x| x.activity.user_locked),
+        "nothing locked by a failed edit"
+    );
+}
+
+#[tokio::test]
+async fn recompute_keeps_activity_ids() {
+    let s = Store::open_in_memory().await.unwrap();
+    seed(&s).await;
+    let w = (t("2026-12-01T00:00:00Z"), t("2026-12-02T00:00:00Z"));
+    s.recompute_merges(w.0, w.1, &settings()).await.unwrap();
+    let ids = |v: Vec<crate::ActivityRow>| {
+        let mut x: Vec<(Vec<i64>, i64)> =
+            v.into_iter().map(|a| (a.raw_ids, a.activity.id)).collect();
+        x.sort();
+        x
+    };
+    let before = ids(all(&s).await);
+    // An unrelated activity next day, then recompute both days.
+    s.upsert_raw_activity(
+        &raw(
+            Source::Strava,
+            "9",
+            "2026-12-02T07:00:00Z",
+            "2026-12-02T07:30:00Z",
+        ),
+        "{}",
+    )
+    .await
+    .unwrap();
+    s.recompute_merges(w.0, t("2026-12-03T00:00:00Z"), &settings())
+        .await
+        .unwrap();
+    let after = ids(all(&s).await);
+    for b in &before {
+        assert!(after.contains(b), "{b:?} changed id: {after:?}");
+    }
+}
+
+#[tokio::test]
+async fn malformed_interval_record_is_readable_and_never_lost() {
+    let s = Store::open_in_memory().await.unwrap();
+    let bad = s
+        .upsert_raw_activity(
+            &raw(
+                Source::Strava,
+                "x",
+                "2026-12-01T08:00:00Z",
+                "2026-12-01T07:00:00Z",
+            ),
+            "{}",
+        )
+        .await
+        .unwrap();
+    assert!(s.raw_activity(bad).await.unwrap().is_some());
 }

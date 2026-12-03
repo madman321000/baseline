@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT a.id as \"id!\" FROM activity a JOIN activity_link l ON l.activity_id = a.id\n                   WHERE l.raw_activity_id = ? AND a.user_locked = 0",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "activity",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "39c52798f6c492ac2ec54028e356ed4196c43cad88c486cd0c9e6ec4e1b4957e"
+}

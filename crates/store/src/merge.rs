@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use baseline_core::dedup::{canonicalize, force_merge, Candidate, Merged};
+use baseline_core::dedup::{canonicalize, force_merge, near_locked, Candidate, Merged};
 use baseline_core::metrics::trimp::{session_load, HrParams, LoadMethod};
 use chrono::{DateTime, Duration, Utc};
 use chrono_tz::Tz;
@@ -27,6 +27,9 @@ pub struct MergeReport {
     pub activities: usize,
     /// Records skipped because they belong to user-locked activities.
     pub locked_records: usize,
+    /// Records held back (left unlinked) because they match a user-locked activity: the user decides
+    /// whether to add them to it or keep them separate, so a curated session is never counted twice.
+    pub held_records: usize,
 }
 
 fn load_method(m: LoadMethod) -> &'static str {
@@ -80,7 +83,9 @@ impl Store {
 
     /// Re-match every record in `[from − 1 day, to + 1 day)` (plus the other records of the automatic
     /// activities they are in) and replace those automatic activities. Records of user-locked activities
-    /// are left alone. Idempotent.
+    /// are left alone; records matching one are held back unlinked ([`MergeReport::held_records`]).
+    /// Idempotent. Not safe to run concurrently with itself or a manual edit: callers serialise them
+    /// (the app's runtime holds one lock for all of them).
     pub async fn recompute_merges(
         &self,
         from: DateTime<Utc>,
@@ -117,25 +122,45 @@ impl Store {
         for c in self.candidates(&extra).await? {
             cands.insert(c.raw_id, c);
         }
-        let free: Vec<Candidate> = cands
+        let locked_cands = self.candidates(&locked).await?;
+        let (free, held): (Vec<Candidate>, Vec<Candidate>) = cands
             .into_values()
             .filter(|c| !locked.contains(&c.raw_id))
-            .collect();
+            .partition(|c| !near_locked(c, &locked_cands));
         report.locked_records = locked.len();
+        report.held_records = held.len();
         report.records = free.len();
         let merged = canonicalize(&free);
         let new: Vec<NewActivity> = merged.iter().map(|m| new_activity(m, s, false)).collect();
         report.activities = new.len();
-        let raw_ids: Vec<i64> = free.iter().map(|c| c.raw_id).collect();
+        // Held records lose any automatic activity they were in (they are re-linked by the user).
+        let raw_ids: Vec<i64> = free.iter().chain(&held).map(|c| c.raw_id).collect();
         self.replace_auto_activities(&raw_ids, &new).await?;
         Ok(report)
     }
 
-    /// Merge canonical activities into one, by hand. The result is user-locked. Returns its id.
-    pub async fn merge_activities(&self, activity_ids: &[i64], s: &MergeSettings) -> Result<i64> {
+    /// Merge canonical activities (and unlinked records, e.g. held-back ones) into one, by hand. The
+    /// result is user-locked. One record alone gives it its own locked activity ("keep separate").
+    /// Unknown activity ids or records are an error, never silently skipped. Returns the new id.
+    pub async fn merge_activities(
+        &self,
+        activity_ids: &[i64],
+        record_ids: &[i64],
+        s: &MergeSettings,
+    ) -> Result<i64> {
         let mut raw: BTreeSet<i64> = BTreeSet::new();
         for id in activity_ids {
-            raw.extend(self.activity_raw_ids(*id).await?);
+            let members = self.activity_raw_ids(*id).await?;
+            if members.is_empty() {
+                return Err(StoreError::Invalid("unknown activity"));
+            }
+            raw.extend(members);
+        }
+        for id in record_ids {
+            if self.raw_activity(*id).await?.is_none() {
+                return Err(StoreError::Invalid("unknown record"));
+            }
+            raw.insert(*id);
         }
         let m = force_merge(&self.candidates(&raw).await?)
             .ok_or(StoreError::Invalid("nothing to merge"))?;
@@ -155,6 +180,9 @@ impl Store {
             .await?
             .into_iter()
             .collect();
+        if raw.is_empty() {
+            return Err(StoreError::Invalid("unknown activity"));
+        }
         let new: Vec<NewActivity> = self
             .candidates(&raw)
             .await?
@@ -168,7 +196,9 @@ impl Store {
         self.replace_activities(&[activity_id], &new).await
     }
 
-    /// Hand an activity back to automatic merging: unlock it and re-match its span.
+    /// Hand an activity back to automatic merging: delete it (locked or not) and re-match its span.
+    /// Two steps, not one transaction: if the recompute fails its records stay unlinked until the next
+    /// recompute over that span picks them up.
     pub async fn reset_activity(&self, activity_id: i64, s: &MergeSettings) -> Result<MergeReport> {
         let raw: BTreeSet<i64> = self
             .activity_raw_ids(activity_id)

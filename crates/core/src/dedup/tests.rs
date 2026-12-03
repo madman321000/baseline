@@ -447,3 +447,71 @@ fn daily_picks_one_source_never_sums() {
     assert_eq!(v(metric::CARBS_G), Some(("Other Food App", 200.0)));
     assert_eq!(got.len(), 6);
 }
+
+#[test]
+fn other_does_not_bridge_two_sports() {
+    // WHOOP auto-detected Other 07:00–08:00; Strava run 07:00–07:40; Watch strength 07:15–07:55.
+    let whoop = rec(
+        1,
+        Source::Whoop,
+        SportFamily::Other,
+        "2026-12-01T07:00:00Z",
+        60,
+    );
+    let run = rec(
+        2,
+        Source::Strava,
+        SportFamily::Run,
+        "2026-12-01T07:00:00Z",
+        40,
+    );
+    let lift = rec(
+        3,
+        Source::AppleHealth,
+        SportFamily::Strength,
+        "2026-12-01T07:15:00Z",
+        40,
+    );
+    let cands = [whoop, run, lift];
+    let mut g: Vec<Vec<i64>> = group(&cands)
+        .into_iter()
+        .map(|v| {
+            let mut ids: Vec<i64> = v.iter().map(|&i| cands[i].raw_id).collect();
+            ids.sort();
+            ids
+        })
+        .collect();
+    g.sort();
+    // The run joins WHOOP's Other (Δstart 0 is taken first); the strength session stays apart.
+    assert_eq!(g, vec![vec![1, 2], vec![3]]);
+}
+
+#[test]
+fn near_locked_matches_sessions_not_mirrors() {
+    let locked = [rec(
+        1,
+        Source::Strava,
+        SportFamily::Run,
+        "2026-12-01T07:00:00Z",
+        40,
+    )];
+    let watch = rec(
+        2,
+        Source::AppleHealth,
+        SportFamily::Run,
+        "2026-12-01T07:01:00Z",
+        39,
+    );
+    assert!(near_locked(&watch, &locked));
+    let mut mirror = watch.clone();
+    mirror.raw.source_app = Some("Strava".into());
+    assert!(!near_locked(&mirror, &locked));
+    let later = rec(
+        3,
+        Source::Whoop,
+        SportFamily::Run,
+        "2026-12-01T09:00:00Z",
+        40,
+    );
+    assert!(!near_locked(&later, &locked));
+}

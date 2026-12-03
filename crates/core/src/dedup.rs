@@ -90,7 +90,9 @@ fn sort_key(c: &Candidate) -> (DateTime<Utc>, Source, &str, i64) {
 /// Group candidates into sessions (indices into `cands`). Mirrors are left out entirely.
 ///
 /// Union-find over matching pairs, taken closest-start first; a union is skipped if it would put two
-/// records of the same feed in one session. Groups are returned sorted by start.
+/// records of the same feed in one session, or two different sports (other than `Other`) — an `Other`
+/// record matching a run and a strength session must not bridge them. Chains can still put members
+/// more than 15 min apart (A~B~C) when every link matches. Groups are returned sorted by start.
 pub fn group(cands: &[Candidate]) -> Vec<Vec<usize>> {
     let mut idx: Vec<usize> = (0..cands.len())
         .filter(|&i| !is_mirror(&cands[i].raw))
@@ -114,6 +116,10 @@ pub fn group(cands: &[Candidate]) -> Vec<Vec<usize>> {
     let mut parent: Vec<usize> = (0..n).collect();
     let mut feeds: Vec<Vec<(Source, String)>> =
         (0..n).map(|i| vec![feed(&cands[idx[i]].raw)]).collect();
+    // The one sport (other than Other) each group has, if any.
+    let mut sport: Vec<Option<SportFamily>> = (0..n)
+        .map(|i| Some(cands[idx[i]].raw.sport_family).filter(|f| *f != SportFamily::Other))
+        .collect();
     fn find(p: &mut [usize], mut x: usize) -> usize {
         while p[x] != x {
             p[x] = p[p[x]];
@@ -126,8 +132,12 @@ pub fn group(cands: &[Candidate]) -> Vec<Vec<usize>> {
         if ri == rj || feeds[ri].iter().any(|f| feeds[rj].contains(f)) {
             continue;
         }
+        if matches!((sport[ri], sport[rj]), (Some(a), Some(b)) if a != b) {
+            continue;
+        }
         let (root, child) = if ri < rj { (ri, rj) } else { (rj, ri) };
         parent[child] = root;
+        sport[root] = sport[root].or(sport[child]);
         let moved = std::mem::take(&mut feeds[child]);
         feeds[root].extend(moved);
     }
@@ -242,6 +252,13 @@ pub fn force_merge(cands: &[Candidate]) -> Option<Merged> {
             .filter(|c| !is_mirror(&c.raw))
             .collect::<Vec<_>>(),
     )
+}
+
+/// True if `c` is the same session as any of `locked` (records of user-locked activities). Such a
+/// record is held back from automatic merging rather than made into a second activity for a session
+/// the user already curated; the user attaches it or keeps it separate.
+pub fn near_locked(c: &Candidate, locked: &[Candidate]) -> bool {
+    !is_mirror(&c.raw) && locked.iter().any(|l| same_session(&c.raw, &l.raw))
 }
 
 /// True if an Apple Health app name is Strava or WHOOP writing into Health (a copy of API data).

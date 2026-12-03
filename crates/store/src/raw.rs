@@ -184,24 +184,41 @@ impl Store {
         Ok(out)
     }
 
-    /// One raw activity by row id.
+    /// One raw activity by row id (any interval, even a malformed one).
     pub async fn raw_activity(&self, id: i64) -> Result<Option<RawActivityRow>> {
-        let span = sqlx::query!(
-            "SELECT start_utc, end_utc FROM raw_activity WHERE id = ?",
+        let Some(r) = sqlx::query!(
+            r#"SELECT id as "id!", source, source_id, start_utc, end_utc, sport_raw, sport_family, distance_m, moving_s,
+                      elapsed_s, avg_hr, max_hr, kj, strain, hr_detail, source_app
+               FROM raw_activity WHERE id = ?"#,
             id
         )
         .fetch_optional(&self.pool)
-        .await?;
-        let Some(span) = span else { return Ok(None) };
-        let (from, to) = (
-            parse_ts("raw_activity.start_utc", &span.start_utc)? - chrono::Duration::seconds(1),
-            parse_ts("raw_activity.end_utc", &span.end_utc)? + chrono::Duration::seconds(1),
-        );
-        Ok(self
-            .raw_activities_between(from, to)
-            .await?
-            .into_iter()
-            .find(|r| r.id == id))
+        .await?
+        else {
+            return Ok(None);
+        };
+        let zone_time = self.raw_zone_time(r.id).await?;
+        Ok(Some(RawActivityRow {
+            id: r.id,
+            raw: RawActivity {
+                source: source_from("raw_activity.source", &r.source)?,
+                source_id: r.source_id,
+                start_utc: parse_ts("raw_activity.start_utc", &r.start_utc)?,
+                end_utc: parse_ts("raw_activity.end_utc", &r.end_utc)?,
+                sport_raw: r.sport_raw,
+                sport_family: sport_from("raw_activity.sport_family", &r.sport_family)?,
+                distance_m: r.distance_m,
+                moving_s: r.moving_s,
+                elapsed_s: r.elapsed_s,
+                avg_hr: r.avg_hr,
+                max_hr: r.max_hr,
+                kj: r.kj,
+                strain: r.strain,
+                zone_time,
+                hr_detail: hr_detail_from(r.hr_detail)?,
+                source_app: r.source_app,
+            },
+        }))
     }
 
     pub async fn raw_activity_id(&self, source: Source, source_id: &str) -> Result<Option<i64>> {

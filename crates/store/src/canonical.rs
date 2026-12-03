@@ -1,5 +1,7 @@
 //! Canonical (merged) activities and their links to raw records.
 
+use std::collections::BTreeMap;
+
 use baseline_core::model::{Activity, Source, SportFamily, ZoneTime};
 use chrono::{DateTime, NaiveDate, Utc};
 
@@ -50,12 +52,37 @@ impl Store {
     /// `new` entry, otherwise it is left unlinked (see [`Store::unlinked_raw_ids`]).
     /// Fails with [`StoreError::Locked`] (and changes nothing) if a `new` entry includes a raw row
     /// that belongs to a user-locked activity — automatic merges never touch locked activities.
+    ///
+    /// A new activity with exactly the records of a deleted one keeps that one's id, so ids the UI holds
+    /// stay valid across recomputes.
     pub async fn replace_auto_activities(
         &self,
         raw_ids: &[i64],
         new: &[NewActivity],
     ) -> Result<Vec<i64>> {
         let mut tx = self.write_tx().await?;
+        // Members of every automatic activity about to be deleted, to reuse ids.
+        let mut old: BTreeMap<Vec<i64>, i64> = BTreeMap::new();
+        for rid in raw_ids {
+            let act = sqlx::query_scalar!(
+                r#"SELECT a.id as "id!" FROM activity a JOIN activity_link l ON l.activity_id = a.id
+                   WHERE l.raw_activity_id = ? AND a.user_locked = 0"#,
+                rid
+            )
+            .fetch_optional(&mut *tx)
+            .await?;
+            if let Some(id) = act {
+                if !old.values().any(|v| *v == id) {
+                    let members = sqlx::query_scalar!(
+                        "SELECT raw_activity_id FROM activity_link WHERE activity_id = ? ORDER BY raw_activity_id",
+                        id
+                    )
+                    .fetch_all(&mut *tx)
+                    .await?;
+                    old.insert(members, id);
+                }
+            }
+        }
         for rid in raw_ids {
             sqlx::query!(
                 "DELETE FROM activity WHERE user_locked = 0 AND id IN
@@ -79,7 +106,10 @@ impl Store {
                     return Err(StoreError::Locked(*rid));
                 }
             }
-            ids.push(insert_activity_tx(&mut tx, a).await?);
+            let mut key = a.raw_ids.clone();
+            key.sort_unstable();
+            let reuse = old.remove(&key);
+            ids.push(insert_activity_with_id(&mut tx, a, reuse).await?);
         }
         tx.commit().await?;
         Ok(ids)
@@ -197,6 +227,15 @@ impl Store {
 }
 
 async fn insert_activity_tx(tx: &mut sqlx::SqliteConnection, a: &NewActivity) -> Result<i64> {
+    insert_activity_with_id(tx, a, None).await
+}
+
+/// Insert with a given id (a freed one, reused), or a new one when `None`.
+async fn insert_activity_with_id(
+    tx: &mut sqlx::SqliteConnection,
+    a: &NewActivity,
+    reuse: Option<i64>,
+) -> Result<i64> {
     if a.raw_ids.is_empty() {
         return Err(StoreError::Invalid(
             "a canonical activity needs at least one raw activity",
@@ -222,9 +261,10 @@ async fn insert_activity_tx(tx: &mut sqlx::SqliteConnection, a: &NewActivity) ->
     let merged = serde_json::to_string(&sources)?;
     let locked = a.user_locked as i64;
     let id = sqlx::query_scalar!(
-        r#"INSERT INTO activity (start_utc, end_utc, date_local, sport_family, distance_m, moving_s, avg_hr, max_hr, kj,
+        r#"INSERT INTO activity (id, start_utc, end_utc, date_local, sport_family, distance_m, moving_s, avg_hr, max_hr, kj,
                                  trimp, load_method, strain, zone_json, primary_source, merged_from_json, user_locked)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id as "id!""#,
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id as "id!""#,
+        reuse,
         start,
         end,
         d,

@@ -1,0 +1,206 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id as \"id!\", source, source_id, start_utc, end_utc, sport_raw, sport_family, distance_m, moving_s,\n                      elapsed_s, avg_hr, max_hr, kj, strain, hr_detail, source_app\n               FROM raw_activity WHERE id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "raw_activity",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "source",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "raw_activity",
+            "name": "source"
+          }
+        }
+      },
+      {
+        "name": "source_id",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "raw_activity",
+            "name": "source_id"
+          }
+        }
+      },
+      {
+        "name": "start_utc",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "raw_activity",
+            "name": "start_utc"
+          }
+        }
+      },
+      {
+        "name": "end_utc",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "raw_activity",
+            "name": "end_utc"
+          }
+        }
+      },
+      {
+        "name": "sport_raw",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "raw_activity",
+            "name": "sport_raw"
+          }
+        }
+      },
+      {
+        "name": "sport_family",
+        "ordinal": 6,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "raw_activity",
+            "name": "sport_family"
+          }
+        }
+      },
+      {
+        "name": "distance_m",
+        "ordinal": 7,
+        "type_info": "Float",
+        "origin": {
+          "Table": {
+            "table": "raw_activity",
+            "name": "distance_m"
+          }
+        }
+      },
+      {
+        "name": "moving_s",
+        "ordinal": 8,
+        "type_info": "Float",
+        "origin": {
+          "Table": {
+            "table": "raw_activity",
+            "name": "moving_s"
+          }
+        }
+      },
+      {
+        "name": "elapsed_s",
+        "ordinal": 9,
+        "type_info": "Float",
+        "origin": {
+          "Table": {
+            "table": "raw_activity",
+            "name": "elapsed_s"
+          }
+        }
+      },
+      {
+        "name": "avg_hr",
+        "ordinal": 10,
+        "type_info": "Float",
+        "origin": {
+          "Table": {
+            "table": "raw_activity",
+            "name": "avg_hr"
+          }
+        }
+      },
+      {
+        "name": "max_hr",
+        "ordinal": 11,
+        "type_info": "Float",
+        "origin": {
+          "Table": {
+            "table": "raw_activity",
+            "name": "max_hr"
+          }
+        }
+      },
+      {
+        "name": "kj",
+        "ordinal": 12,
+        "type_info": "Float",
+        "origin": {
+          "Table": {
+            "table": "raw_activity",
+            "name": "kj"
+          }
+        }
+      },
+      {
+        "name": "strain",
+        "ordinal": 13,
+        "type_info": "Float",
+        "origin": {
+          "Table": {
+            "table": "raw_activity",
+            "name": "strain"
+          }
+        }
+      },
+      {
+        "name": "hr_detail",
+        "ordinal": 14,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "raw_activity",
+            "name": "hr_detail"
+          }
+        }
+      },
+      {
+        "name": "source_app",
+        "ordinal": 15,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "raw_activity",
+            "name": "source_app"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      false,
+      true
+    ]
+  },
+  "hash": "00de921fb0c239e5a9f54d7148734f8ea8c4091c1a6f7281b7d7c1c2f24f82c4"
+}

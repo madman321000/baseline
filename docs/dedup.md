@@ -13,9 +13,11 @@ Two raw activities `a`, `b` are the same session when all hold:
 
 ## Grouping
 
-Candidate pairs are sorted by `|Δstart|` (ties by raw id) and joined with union-find. A union is refused if
-it would put two records from the same **feed** (source + source app) into one group, so back-to-back
-sessions recorded by one device stay separate. Sorting makes the result independent of input order;
+Candidate pairs are sorted by `|Δstart|` (ties by canonical position: start, source, source id, raw id) and
+joined with union-find. A union is refused if it would put two records from the same **feed** (source + source
+app) into one group, so back-to-back sessions recorded by one device stay separate, or two different sports
+other than `Other` (an `Other` record matching both a run and a strength session must not bridge them).
+Chains are allowed: A~B and B~C put A and C together even if they start more than 15 min apart. Sorting makes the result independent of input order;
 property tests (`order_independent`, `idempotent_and_partitioning`) check this and that groups partition
 the input.
 
@@ -28,7 +30,7 @@ excluded from matching entirely (they stay in `raw_activity`, unlinked).
 |---|---|
 | distance, moving time, pace | Strava > Apple Health > WHOOP (first non-null) |
 | kJ | WHOOP > Apple Health > Strava |
-| HR (avg, max, zone time) | member with the most complete `hr_detail` (Stream > Zones > Samples > Summary), then primary precedence |
+| HR (avg, max, zone time) | each field from the first member that has it, members ordered by `hr_detail` (Stream > Zones > Samples > Summary), then primary precedence — so avg HR and zones can come from different members |
 | strain | WHOOP only |
 | start / end | primary member (Strava > Apple Health > WHOOP, then earliest start) |
 | sport | primary member (Strava > Apple Health > WHOOP), unless it is `Other` |
@@ -37,14 +39,23 @@ excluded from matching entirely (they stay in `raw_activity`, unlinked).
 
 After an ingest, `Store::recompute_merges(from, to)` pads the window by ±1 day (`PAD`), then extends it to
 every member of every **automatic** activity it touches (closure), so a group is never split by the window
-edge. Records linked to a `user_locked` activity are excluded. The automatic activities in the closure are
-replaced in one `BEGIN IMMEDIATE` transaction; running it twice yields the same rows.
+edge. Records linked to a `user_locked` activity are excluded. A record that matches a locked activity's
+record is **held back**: left unlinked (`MergeReport::held_records`) instead of becoming a second activity for
+a session the user curated; the Activities screen asks to add it to that activity or keep it separate. The
+automatic activities in the closure are replaced in one `BEGIN IMMEDIATE` transaction; running it twice yields
+the same groups, and an activity rebuilt with exactly the same records keeps its id.
+
+Recomputes and manual edits read before they write, so they must not run concurrently: the app's runtime
+serialises them behind one lock.
 
 ## Manual edits
 
-- `merge_activities(ids)`: unions the raw members of the given activities into one locked activity.
+- `merge_activities(ids, records)`: unions the members of the given activities and the given unlinked records
+  into one locked activity. One record alone becomes its own locked activity ("keep separate"). Unknown ids are
+  an error.
 - `unmerge_activity(id)`: splits an activity into one locked single-record activity per raw member.
-- `reset_activity(id)`: deletes a locked activity and lets automatic merging rebuild its members.
+- `reset_activity(id)`: deletes the activity (locked or not) and lets automatic merging rebuild its members.
+  Two steps: if the recompute fails, the records stay unlinked until the next recompute over that span.
 
 Locked activities (`user_locked = 1`) are never touched by automatic merges; `replace_auto_activities`
 returns `StoreError::Locked` rather than relink a locked record.

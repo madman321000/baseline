@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO activity (id, start_utc, end_utc, date_local, sport_family, distance_m, moving_s, avg_hr, max_hr, kj,\n                                 trimp, load_method, strain, zone_json, primary_source, merged_from_json, user_locked)\n           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id as \"id!\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "activity",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 17
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "f9027a2353cad4274e1a71f1d6db159fac1fb508170a62f077b9c48e715542a6"
+}
