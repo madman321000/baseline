@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM daily_metric\n                         WHERE date_local = ? AND source = ? AND metric = ? AND source_app = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "1ff3cf30be8399fd071391dbd85087d69ff6b122f35f6010b7314db2bf422852"
+}

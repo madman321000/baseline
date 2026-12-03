@@ -23,12 +23,13 @@ DROP = {
     "first_name", "last_name", "location_city", "location_state", "location_country",
     "route", "summary_polyline", "polyline", "foodType", "photos",
     # credentials that can appear in captured OAuth/API responses
-    "access_token", "refresh_token", "embed_token", "id_token",
+    "access_token", "refresh_token", "embed_token", "id_token", "token", "client_secret",
+    "authorization", "Authorization", "code", "nickname",
 }
 BLANK_GPS = {
     "latlng", "start_latlng", "end_latlng", "map",
     "start_latitude", "start_longitude", "end_latitude", "end_longitude",
-    "lat", "lon", "lng", "latitude", "longitude",
+    "lat", "lon", "lng", "latitude", "longitude", "location",
 }
 FAKE_ID_KEYS = {"user_id", "athlete_id"}
 FAKE_ID = 4242
@@ -66,7 +67,7 @@ def scrub(node, parent_key=None):
                 out[k] = {"id": FAKE_ID}
                 continue
             if isinstance(v, str):
-                owned = parent_key in {"source", "gear"} or (k != "name")
+                owned = parent_key in {"source", "gear", "shoes", "bikes"} or (k != "name")
                 out[k] = scrub_str(v, k if owned else None)
                 continue
             out[k] = scrub(v, k)

@@ -223,6 +223,9 @@ pub struct MetricPoint {
     pub end_utc: Option<DateTime<Utc>>,
     pub value: f64,
     pub unit: String,
+    /// A whole-day summary rather than an individual reading. For one (source, metric, app, day) the
+    /// store keeps only the kind received last.
+    pub summary: bool,
 }
 
 /// One night's recovery/sleep summary from one source.

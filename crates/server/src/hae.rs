@@ -65,6 +65,16 @@ async fn guard(State(g): State<Gate>, req: Request, next: Next) -> Response {
             format!("missing or wrong {TOKEN_HEADER} header"),
         );
     }
+    let declared = req
+        .headers()
+        .get(axum::http::header::CONTENT_LENGTH)
+        .and_then(|v| v.to_str().ok()?.parse::<usize>().ok());
+    if declared.is_some_and(|n| n > MAX_BODY_BYTES) {
+        return err(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "payload too large; enable Batch Requests in HAE",
+        );
+    }
     let Ok(_permit) = g.slots.try_acquire() else {
         return err(StatusCode::SERVICE_UNAVAILABLE, "busy; retry shortly");
     };
@@ -404,5 +414,96 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(r.status(), StatusCode::OK);
+    }
+
+    async fn steps_on(s: &ServerState, d: u32) -> Vec<f64> {
+        let d = chrono::NaiveDate::from_ymd_opt(2026, 12, d).unwrap();
+        s.store
+            .daily_metrics("steps", d, d)
+            .await
+            .unwrap()
+            .iter()
+            .map(|m| m.value)
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn resent_sample_in_another_zone_moves_day() {
+        let (s, _rx) = state("secret").await;
+        let app = router(s.clone());
+        // Same instant, first in -08:00 (Dec 1, 23:30) then in +00:00 (Dec 2, 07:30).
+        for body in [
+            steps("2026-12-01 23:30:00 -0800", 400.0),
+            steps("2026-12-02 07:30:00 +0000", 400.0),
+        ] {
+            assert_eq!(
+                app.clone()
+                    .oneshot(req(Some("secret"), body))
+                    .await
+                    .unwrap()
+                    .status(),
+                StatusCode::OK
+            );
+        }
+        assert_eq!(steps_on(&s, 1).await, Vec::<f64>::new(), "old day emptied");
+        assert_eq!(steps_on(&s, 2).await, vec![400.0]);
+    }
+
+    #[tokio::test]
+    async fn summaries_and_readings_never_add_up() {
+        let (s, _rx) = state("secret").await;
+        let app = router(s.clone());
+        let send = |b: Vec<u8>| app.clone().oneshot(req(Some("secret"), b));
+        send(steps("2026-12-01 00:00:00 -0800", 1500.0))
+            .await
+            .unwrap(); // Summarize on
+        assert_eq!(steps_on(&s, 1).await, vec![1500.0]);
+        send(steps("2026-12-01 08:00:00 -0800", 1000.0))
+            .await
+            .unwrap(); // readings replace the summary
+        send(steps("2026-12-01 14:00:00 -0800", 500.0))
+            .await
+            .unwrap();
+        assert_eq!(steps_on(&s, 1).await, vec![1500.0]);
+        send(steps("2026-12-01 00:00:00 -0800", 1600.0))
+            .await
+            .unwrap(); // a summary replaces readings
+        assert_eq!(steps_on(&s, 1).await, vec![1600.0]);
+    }
+
+    #[tokio::test]
+    async fn summarized_sleep_reexport_replaces_night() {
+        let (s, _rx) = state("secret").await;
+        let app = router(s.clone());
+        let night = |start: &str, h: f64| {
+            format!(
+                r#"{{"data":{{"metrics":[{{"name":"sleep_analysis","units":"hr","data":[{{"date":"2026-12-02 00:00:00 -0800","totalSleep":{h},"sleepStart":"{start}","sleepEnd":"2026-12-02 06:30:00 -0800","source":"Apple Watch"}}]}}]}}}}"#
+            )
+            .into_bytes()
+        };
+        app.clone()
+            .oneshot(req(Some("secret"), night("2026-12-01 23:10:00 -0800", 7.0)))
+            .await
+            .unwrap();
+        app.clone()
+            .oneshot(req(Some("secret"), night("2026-12-01 22:55:00 -0800", 7.2)))
+            .await
+            .unwrap();
+        let d = chrono::NaiveDate::from_ymd_opt(2026, 12, 2).unwrap();
+        let v = s.store.daily_metrics("sleep_s", d, d).await.unwrap();
+        assert_eq!(v.len(), 1);
+        assert!((v[0].value - 7.2 * 3600.0).abs() < 1e-6, "{}", v[0].value);
+    }
+
+    #[tokio::test]
+    async fn oversized_declared_body_is_413_before_reading() {
+        let (s, _rx) = state("secret").await;
+        let mut r = req(Some("secret"), b"{}".to_vec());
+        r.headers_mut().insert(
+            "content-length",
+            (MAX_BODY_BYTES + 1).to_string().parse().unwrap(),
+        );
+        let resp = router(s).oneshot(r).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::PAYLOAD_TOO_LARGE);
     }
 }

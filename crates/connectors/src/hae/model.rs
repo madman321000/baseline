@@ -12,11 +12,12 @@ pub struct Export {
 
 #[derive(Debug, Default, Deserialize)]
 pub struct ExportData {
+    /// Expected to be an array; anything else is counted as bad, not fatal.
     #[serde(default)]
-    pub metrics: Vec<Value>,
+    pub metrics: Value,
     /// Kept as raw JSON so each workout's original payload can be stored with its raw row.
     #[serde(default)]
-    pub workouts: Vec<Value>,
+    pub workouts: Value,
 }
 
 /// `{ qty, units }`. A missing or non-numeric `qty` reads as `None`.

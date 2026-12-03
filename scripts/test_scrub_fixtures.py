@@ -40,3 +40,10 @@ assert scrub.scrub(geo) == {"start_latitude": None, "start_longitude": None,
 act = {"gear": {"id": "g1", "name": "Jane's Pegasus"}, "photos": {"primary": {"urls": {"100": "https://x"}}}}
 assert scrub.scrub(act) == {"gear": {"id": "g1", "name": "Pegasus"}}, scrub.scrub(act)
 print("scrub tests (tokens/geo): ok")
+
+ath = {"shoes": [{"id": "g1", "name": "Jane's Pegasus", "nickname": "Jane's race shoe"}],
+       "bikes": [{"id": "b1", "name": "Jane's Canyon"}], "client_secret": "s", "code": "c",
+       "location": [52.5, 13.4]}
+assert scrub.scrub(ath) == {"shoes": [{"id": "g1", "name": "Pegasus"}], "bikes": [{"id": "b1", "name": "Canyon"}],
+                            "location": []}, scrub.scrub(ath)
+print("scrub tests (gear lists/secrets): ok")

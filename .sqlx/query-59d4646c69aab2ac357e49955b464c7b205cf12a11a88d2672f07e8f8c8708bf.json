@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT date_local FROM metric_point\n                 WHERE source = ? AND metric = ? AND source_app = ? AND start_utc = ? AND end_utc = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "date_local",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "metric_point",
+            "name": "date_local"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "59d4646c69aab2ac357e49955b464c7b205cf12a11a88d2672f07e8f8c8708bf"
+}

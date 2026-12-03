@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM metric_point\n                 WHERE source = ? AND metric = ? AND source_app = ? AND date_local = ? AND summary = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": []
+  },
+  "hash": "7164c68d3d0bda7c56ef813ced1353a1c4051916bc9ac56e216fbb6ff8cf940a"
+}

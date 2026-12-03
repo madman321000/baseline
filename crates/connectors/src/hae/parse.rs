@@ -170,7 +170,8 @@ fn convert(key: &str, v: f64, from: &str) -> Option<f64> {
             "st" => Some(v * 6.350_293_18),
             _ => None,
         },
-        // HealthKit stores body fat as a fraction; HAE may export either form. <1 can only be a fraction.
+        // HealthKit stores body fat as a fraction; HAE may export either form. Below 1 can only be a
+        // fraction (no one has under 1% body fat).
         k if k == metric::BODY_FAT_PCT => Some(if v < 1.0 { v * 100.0 } else { v }),
         k if k == metric::PROTEIN_G
             || k == metric::CARBS_G
@@ -215,6 +216,7 @@ fn source_name(o: &Map<String, Value>) -> String {
         .to_string()
 }
 
+#[allow(clippy::too_many_arguments)] // private constructor; every field is distinct
 fn point(
     key: &str,
     unit: &str,
@@ -223,6 +225,7 @@ fn point(
     start: DateTime<Utc>,
     end: Option<DateTime<Utc>>,
     value: f64,
+    summary: bool,
 ) -> MetricPoint {
     MetricPoint {
         source: Source::AppleHealth,
@@ -233,6 +236,22 @@ fn point(
         end_utc: end,
         value,
         unit: unit.to_string(),
+        summary,
+    }
+}
+
+/// HAE "Summarize Data" exports one point per day stamped at local midnight. A metric's points in one
+/// payload are treated as day summaries when every point is at local 00:00:00 and no (day, app) has two;
+/// otherwise they are individual readings. (The store keeps one kind per day, so the two never add up.)
+fn mark_summaries(points: &mut [MetricPoint], local_times: &[chrono::NaiveTime]) {
+    let mut seen = std::collections::BTreeSet::new();
+    let all = !points.is_empty()
+        && local_times.iter().all(|t| *t == chrono::NaiveTime::MIN)
+        && points
+            .iter()
+            .all(|p| seen.insert((p.date_local, p.source_app.clone())));
+    for p in points.iter_mut() {
+        p.summary = all;
     }
 }
 
@@ -240,12 +259,33 @@ pub fn parse_export(body: &[u8]) -> Result<HaeParsed, HaeError> {
     let export: Export = serde_json::from_slice(body)?;
     let mut out = HaeParsed::default();
 
-    for m in &export.data.metrics {
+    let metrics = export
+        .data
+        .metrics
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    let workouts = export
+        .data
+        .workouts
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    if !export.data.metrics.is_null() && !export.data.metrics.is_array() {
+        out.bad_points += 1;
+    }
+    if !export.data.workouts.is_null() && !export.data.workouts.is_array() {
+        out.bad_points += 1;
+    }
+    for m in metrics {
         let Some(mo) = m.as_object() else {
             out.bad_points += 1;
             continue;
         };
-        let name = mo.get("name").and_then(Value::as_str).unwrap_or("");
+        let Some(name) = mo.get("name").and_then(Value::as_str) else {
+            out.bad_points += 1;
+            continue;
+        };
         let units = mo.get("units").and_then(Value::as_str).unwrap_or("");
         let data = mo
             .get("data")
@@ -260,6 +300,8 @@ pub fn parse_export(body: &[u8]) -> Result<HaeParsed, HaeError> {
             out.skipped_metrics.push(name.to_string());
             continue;
         };
+        let mut pts: Vec<MetricPoint> = Vec::new();
+        let mut local_times = Vec::new();
         for p in data {
             let Some(o) = p.as_object() else {
                 out.bad_points += 1;
@@ -279,7 +321,8 @@ pub fn parse_export(body: &[u8]) -> Result<HaeParsed, HaeError> {
                 out.bad_points += 1;
                 continue;
             };
-            out.points.push(point(
+            local_times.push(date.time());
+            pts.push(point(
                 key,
                 unit,
                 source_name(o),
@@ -287,11 +330,14 @@ pub fn parse_export(body: &[u8]) -> Result<HaeParsed, HaeError> {
                 date.with_timezone(&Utc),
                 None,
                 v,
+                false,
             ));
         }
+        mark_summaries(&mut pts, &local_times);
+        out.points.extend(pts);
     }
 
-    for w in &export.data.workouts {
+    for w in workouts {
         match serde_json::from_value::<Workout>(w.clone()) {
             Ok(wk) if wk.id.is_none() => out
                 .skipped_workouts
@@ -325,19 +371,27 @@ fn parse_sleep(data: &[Value], out: &mut HaeParsed) {
         let app = source_name(o);
         if let Some(total_h) = num(o, "totalSleep") {
             let end = date_of(o, "sleepEnd").or_else(|| date_of(o, "date"));
-            let start = date_of(o, "sleepStart")
-                .or_else(|| date_of(o, "date"))
-                .or(end);
-            match (start, end) {
-                (Some(s), Some(e)) if total_h.is_finite() && (0.0..=24.0).contains(&total_h) => {
+            // Keyed on the wake-up day (local midnight), not sleepStart: a re-export whose start moved
+            // (late Watch samples merged by HealthKit) must replace the night, not add to it.
+            match end {
+                Some(e) if total_h.is_finite() && (0.0..=24.0).contains(&total_h) => {
+                    let day = e.date_naive();
+                    let key = day
+                        .and_time(chrono::NaiveTime::MIN)
+                        .and_local_timezone(*e.offset());
+                    let key = key
+                        .single()
+                        .map(|k| k.with_timezone(&Utc))
+                        .unwrap_or(e.with_timezone(&Utc));
                     out.points.push(point(
                         metric::SLEEP_S,
                         "s",
                         app,
-                        e.date_naive(),
-                        s.with_timezone(&Utc),
+                        day,
+                        key,
                         None,
                         total_h * 3600.0,
+                        true,
                     ))
                 }
                 _ => out.bad_points += 1,
@@ -358,6 +412,7 @@ fn parse_sleep(data: &[Value], out: &mut HaeParsed) {
                         s.with_timezone(&Utc),
                         Some(e.with_timezone(&Utc)),
                         h * 3600.0,
+                        false,
                     ))
                 }
                 (Some(_), Some(_)) if !asleep => {}
@@ -607,9 +662,41 @@ mod tests {
 
     #[test]
     fn json_error_does_not_echo_payload() {
-        let e = parse_export(br#"{"data":{"metrics":"SECRET-FOOD"}}"#)
+        let e = parse_export(br#"{"data":"SECRET-FOOD"}"#)
             .unwrap_err()
             .to_string();
         assert!(!e.contains("SECRET"), "{e}");
+    }
+
+    #[test]
+    fn summary_detection() {
+        let body = br#"{"data":{"metrics":[
+          {"name":"step_count","units":"count","data":[
+            {"date":"2026-12-01 00:00:00 -0800","qty":9000,"source":"iPhone"},
+            {"date":"2026-12-02 00:00:00 -0800","qty":8000,"source":"iPhone"}]},
+          {"name":"protein","units":"g","data":[
+            {"date":"2026-12-01 00:00:00 -0800","qty":30,"source":"MacroFactor"},
+            {"date":"2026-12-01 12:00:00 -0800","qty":40,"source":"MacroFactor"}]}],
+          "workouts":{"not":"an array"}}}"#;
+        let p = parse_export(body).unwrap();
+        let steps: Vec<bool> = p
+            .points
+            .iter()
+            .filter(|x| x.metric == "steps")
+            .map(|x| x.summary)
+            .collect();
+        let protein: Vec<bool> = p
+            .points
+            .iter()
+            .filter(|x| x.metric == "protein_g")
+            .map(|x| x.summary)
+            .collect();
+        assert_eq!(steps, vec![true, true]);
+        assert_eq!(
+            protein,
+            vec![false, false],
+            "a midnight reading among readings is a reading"
+        );
+        assert_eq!(p.bad_points, 1, "non-array workouts is counted, not fatal");
     }
 }

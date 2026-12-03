@@ -1,6 +1,6 @@
 //! Daily metrics and nightly recovery.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use baseline_core::aggregate::{aggregate, day_agg};
 use baseline_core::model::{DailyMetric, MetricPoint, Recovery, Source};
@@ -19,20 +19,75 @@ pub struct RecoveryRow {
 impl Store {
     /// Upsert individual samples and recompute `daily_metric` for every (source, metric, app, day) they
     /// touch, from all stored samples of that day (rules in `core::aggregate`). One transaction.
+    ///
+    /// - A sample re-sent with a different local day (the phone's time zone changed) moves: both days
+    ///   are recomputed.
+    /// - For one (source, metric, app, day) only one kind is kept: a batch carrying day summaries
+    ///   replaces that day's individual readings, and vice versa.
+    /// - A day left without samples loses its `daily_metric` row.
+    ///
     /// Non-finite values are skipped. Returns the number of days recomputed.
     pub async fn upsert_metric_points(&self, ps: &[MetricPoint]) -> Result<usize> {
+        type DayKey = (String, String, String, NaiveDate);
+        let ps: Vec<&MetricPoint> = ps.iter().filter(|p| p.value.is_finite()).collect();
         let mut tx = self.write_tx().await?;
         let u = now();
-        let mut touched: BTreeSet<(&str, &str, &str, NaiveDate, &str)> = BTreeSet::new();
-        for p in ps.iter().filter(|p| p.value.is_finite()) {
+        let mut touched: BTreeMap<DayKey, String> = BTreeMap::new();
+        let key = |p: &MetricPoint, d: NaiveDate| -> DayKey {
+            (
+                p.source.as_str().to_string(),
+                p.metric.clone(),
+                p.source_app.clone(),
+                d,
+            )
+        };
+        // 1. Drop the other kind's samples for each (day, kind) in this batch.
+        let kinds: BTreeSet<(DayKey, bool)> = ps
+            .iter()
+            .map(|p| (key(p, p.date_local), p.summary))
+            .collect();
+        for ((src, metric, app, date), summary) in &kinds {
+            let (d, other) = (day(*date), !summary as i64);
+            sqlx::query!(
+                "DELETE FROM metric_point
+                 WHERE source = ? AND metric = ? AND source_app = ? AND date_local = ? AND summary = ?",
+                src,
+                metric,
+                app,
+                d,
+                other
+            )
+            .execute(&mut *tx)
+            .await?;
+        }
+        // 2. Upsert, remembering the day a re-sent sample used to count towards.
+        for p in &ps {
             let (src, start, d) = (p.source.as_str(), ts(p.start_utc), day(p.date_local));
             let end = p.end_utc.map(ts).unwrap_or_default();
+            let summary = p.summary as i64;
+            let old_day = sqlx::query_scalar!(
+                "SELECT date_local FROM metric_point
+                 WHERE source = ? AND metric = ? AND source_app = ? AND start_utc = ? AND end_utc = ?",
+                src,
+                p.metric,
+                p.source_app,
+                start,
+                end
+            )
+            .fetch_optional(&mut *tx)
+            .await?;
+            if let Some(old) = old_day.filter(|o| *o != d) {
+                touched.insert(
+                    key(p, parse_day("metric_point.date_local", &old)?),
+                    p.unit.clone(),
+                );
+            }
             sqlx::query!(
-                "INSERT INTO metric_point (source, metric, source_app, start_utc, end_utc, date_local, value, unit, updated_at)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                "INSERT INTO metric_point (source, metric, source_app, start_utc, end_utc, date_local, value, unit, summary, updated_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                  ON CONFLICT (source, metric, source_app, start_utc, end_utc) DO UPDATE SET
                    date_local = excluded.date_local, value = excluded.value, unit = excluded.unit,
-                   updated_at = excluded.updated_at",
+                   summary = excluded.summary, updated_at = excluded.updated_at",
                 src,
                 p.metric,
                 p.source_app,
@@ -41,14 +96,16 @@ impl Store {
                 d,
                 p.value,
                 p.unit,
+                summary,
                 u
             )
             .execute(&mut *tx)
             .await?;
-            touched.insert((src, &p.metric, &p.source_app, p.date_local, &p.unit));
+            touched.insert(key(p, p.date_local), p.unit.clone());
         }
+        // 3. Recompute every touched day from what is stored now.
         let mut days = 0;
-        for (src, metric, app, date, unit) in touched {
+        for ((src, metric, app, date), unit) in touched {
             let d = day(date);
             let rows = sqlx::query!(
                 "SELECT start_utc, value FROM metric_point
@@ -64,24 +121,37 @@ impl Store {
             for r in rows {
                 samples.push((parse_ts("metric_point.start_utc", &r.start_utc)?, r.value));
             }
-            let Some(value) = aggregate(day_agg(metric), &samples) else {
-                continue;
-            };
-            sqlx::query!(
-                "INSERT INTO daily_metric (date_local, source, metric, value, unit, source_app, updated_at)
-                 VALUES (?, ?, ?, ?, ?, ?, ?)
-                 ON CONFLICT (date_local, source, metric, source_app) DO UPDATE SET
-                   value = excluded.value, unit = excluded.unit, updated_at = excluded.updated_at",
-                d,
-                src,
-                metric,
-                value,
-                unit,
-                app,
-                u
-            )
-            .execute(&mut *tx)
-            .await?;
+            match aggregate(day_agg(&metric), &samples) {
+                Some(value) => {
+                    sqlx::query!(
+                        "INSERT INTO daily_metric (date_local, source, metric, value, unit, source_app, updated_at)
+                         VALUES (?, ?, ?, ?, ?, ?, ?)
+                         ON CONFLICT (date_local, source, metric, source_app) DO UPDATE SET
+                           value = excluded.value, unit = excluded.unit, updated_at = excluded.updated_at",
+                        d,
+                        src,
+                        metric,
+                        value,
+                        unit,
+                        app,
+                        u
+                    )
+                    .execute(&mut *tx)
+                    .await?;
+                }
+                None => {
+                    sqlx::query!(
+                        "DELETE FROM daily_metric
+                         WHERE date_local = ? AND source = ? AND metric = ? AND source_app = ?",
+                        d,
+                        src,
+                        metric,
+                        app
+                    )
+                    .execute(&mut *tx)
+                    .await?;
+                }
+            }
             days += 1;
         }
         tx.commit().await?;
