@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT start_utc, end_utc FROM raw_activity WHERE id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "start_utc",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "raw_activity",
+            "name": "start_utc"
+          }
+        }
+      },
+      {
+        "name": "end_utc",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "raw_activity",
+            "name": "end_utc"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "f56d0ca8a12bed53ebcd0d362641879ed951280b5bb5771b59b1e5a91f5d5c0a"
+}

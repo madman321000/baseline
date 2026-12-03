@@ -85,6 +85,26 @@ impl Store {
         Ok(ids)
     }
 
+    /// Atomically delete `delete` (locked or not) and insert `new` — the manual merge/unmerge path.
+    pub async fn replace_activities(
+        &self,
+        delete: &[i64],
+        new: &[NewActivity],
+    ) -> Result<Vec<i64>> {
+        let mut tx = self.write_tx().await?;
+        for id in delete {
+            sqlx::query!("DELETE FROM activity WHERE id = ?", id)
+                .execute(&mut *tx)
+                .await?;
+        }
+        let mut ids = Vec::with_capacity(new.len());
+        for a in new {
+            ids.push(insert_activity_tx(&mut tx, a).await?);
+        }
+        tx.commit().await?;
+        Ok(ids)
+    }
+
     /// Delete one canonical activity (its links go with it; raw rows stay).
     pub async fn delete_activity(&self, id: i64) -> Result<()> {
         sqlx::query!("DELETE FROM activity WHERE id = ?", id)

@@ -4,6 +4,7 @@
 //! without a database or network. See `docs/metrics.md` and `docs/dedup.md`.
 
 pub mod aggregate;
+pub mod dedup;
 pub mod metrics;
 pub mod model;
 pub mod sport;

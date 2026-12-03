@@ -184,6 +184,26 @@ impl Store {
         Ok(out)
     }
 
+    /// One raw activity by row id.
+    pub async fn raw_activity(&self, id: i64) -> Result<Option<RawActivityRow>> {
+        let span = sqlx::query!(
+            "SELECT start_utc, end_utc FROM raw_activity WHERE id = ?",
+            id
+        )
+        .fetch_optional(&self.pool)
+        .await?;
+        let Some(span) = span else { return Ok(None) };
+        let (from, to) = (
+            parse_ts("raw_activity.start_utc", &span.start_utc)? - chrono::Duration::seconds(1),
+            parse_ts("raw_activity.end_utc", &span.end_utc)? + chrono::Duration::seconds(1),
+        );
+        Ok(self
+            .raw_activities_between(from, to)
+            .await?
+            .into_iter()
+            .find(|r| r.id == id))
+    }
+
     pub async fn raw_activity_id(&self, source: Source, source_id: &str) -> Result<Option<i64>> {
         let s = source.as_str();
         Ok(sqlx::query_scalar!(
