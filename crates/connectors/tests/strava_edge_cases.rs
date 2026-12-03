@@ -207,7 +207,7 @@ async fn probe_short_page_mid_window_skips_activities() {
 
 // ---- 2. late upload: start older than cursor - 2 days.
 #[tokio::test]
-async fn probe_late_upload_beyond_overlap_is_never_fetched() {
+async fn late_upload_beyond_overlap_found_by_daily_rescan() {
     let e = env(
         vec![act(1, t("2026-11-20T08:00:00Z"))],
         1000,

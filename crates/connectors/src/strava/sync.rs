@@ -30,6 +30,8 @@ pub const ZONES_SETTING: &str = "strava.hr_zones";
 pub const ZONES_FETCHED_SETTING: &str = "strava.hr_zones_fetched_at";
 /// The zones that stored zone times were computed with.
 pub const ZONES_APPLIED_SETTING: &str = "strava.hr_zones_applied";
+/// Stream kind marking a failed stream request (value: when), to back off for a day.
+pub const STREAM_ERROR_KIND: &str = "streams_error";
 pub const WINDOW_DAYS: i64 = 30;
 pub const OVERLAP_DAYS: i64 = 7;
 pub const RESCAN_DAYS: i64 = 60;
@@ -123,16 +125,64 @@ async fn run(
     // A cursor ahead of the clock (the clock was fast, then corrected) is clamped to now.
     let through = cursor(store, CURSOR).await?.map(|t| t.min(now));
 
-    // 1. The backfill start moved earlier: walk the new range newest first, recording progress.
+    // 1. Forward from the cursor (minus the re-list overlap) — first, so new activities are never
+    //    delayed by a rescan or an extended backfill being paused by the rate limit.
+    let mut from = match through {
+        Some(t) => (t - Duration::days(OVERLAP_DAYS)).max(opts.backfill_from.min(t)),
+        None => opts.backfill_from,
+    };
+    let overlap_from = from;
+    while from < now {
+        let to = (from + Duration::days(WINDOW_DAYS)).min(now);
+        list_window(client, store, from, to, report).await?;
+        // Never lower the cursor.
+        if through.is_none_or(|t| to > t) {
+            store
+                .set_cursor(Source::Strava, CURSOR, &baseline_store::ts(to))
+                .await?;
+        }
+        if through.is_none() {
+            store
+                .set_cursor(
+                    Source::Strava,
+                    BACKFILLED_CURSOR,
+                    &baseline_store::ts(opts.backfill_from),
+                )
+                .await?;
+        }
+        from = to;
+    }
+
+    // 2. Once a day, re-list the [`RESCAN_DAYS`] before the overlap (late uploads, edits). Its own pass:
+    //    it never moves `activities_through`; interrupted, it is simply redone next run.
+    let rescan_due = cursor(store, RESCAN_CURSOR)
+        .await?
+        .is_none_or(|t| now - t >= Duration::days(1) || t > now);
+    if rescan_due && opts.backfill_from < now {
+        if through.is_some() {
+            let mut from = (now - Duration::days(RESCAN_DAYS)).max(opts.backfill_from);
+            while from < overlap_from {
+                let to = (from + Duration::days(WINDOW_DAYS)).min(overlap_from);
+                list_window(client, store, from, to, report).await?;
+                from = to;
+            }
+        }
+        store
+            .set_cursor(Source::Strava, RESCAN_CURSOR, &baseline_store::ts(now))
+            .await?;
+    }
+
+    // 3. The backfill start moved earlier: walk the new range newest first, recording progress.
     if let Some(t) = through {
         let lo = match cursor(store, BACKFILLED_CURSOR).await? {
             Some(lo) => lo,
             None => {
-                let lo = opts.backfill_from.min(t);
+                // A database from before this cursor existed: what the old setting covered is
+                // unknown, so walk everything before `activities_through` once (upserts are idempotent).
                 store
-                    .set_cursor(Source::Strava, BACKFILLED_CURSOR, &baseline_store::ts(lo))
+                    .set_cursor(Source::Strava, BACKFILLED_CURSOR, &baseline_store::ts(t))
                     .await?;
-                lo
+                t
             }
         };
         let mut hi = lo;
@@ -146,55 +196,29 @@ async fn run(
         }
     }
 
-    // 2. Forward from the cursor (minus the re-list overlap; a deeper one once a day).
-    let rescan_due = cursor(store, RESCAN_CURSOR)
+    // 4. Streams → time in zone. Newest activities first, skipping any that failed in the last day
+    //    (so persistent failures never starve older activities). Nothing to do → no requests.
+    let mut missing = Vec::new();
+    for (raw_id, strava_id) in store
+        .raw_ids_missing_stream(Source::Strava, STREAM_KIND, i64::MAX)
         .await?
-        .is_none_or(|t| now - t >= Duration::days(1) || t > now);
-    let mut from = match through {
-        Some(t) => {
-            let back = if rescan_due {
-                RESCAN_DAYS
-            } else {
-                OVERLAP_DAYS
-            };
-            (t - Duration::days(back)).max(opts.backfill_from.min(t))
+    {
+        if missing.len() >= opts.max_streams {
+            break;
         }
-        None => opts.backfill_from,
-    };
-    while from < now {
-        let to = (from + Duration::days(WINDOW_DAYS)).min(now);
-        list_window(client, store, from, to, report).await?;
-        store
-            .set_cursor(Source::Strava, CURSOR, &baseline_store::ts(to))
-            .await?;
-        if through.is_none() {
-            store
-                .set_cursor(
-                    Source::Strava,
-                    BACKFILLED_CURSOR,
-                    &baseline_store::ts(opts.backfill_from),
-                )
-                .await?;
+        let failed: Option<DateTime<Utc>> =
+            store.get_stream_json(raw_id, STREAM_ERROR_KIND).await?;
+        if failed.is_some_and(|t| t <= now && now - t < Duration::days(1)) {
+            continue;
         }
-        from = to;
+        missing.push((raw_id, strava_id));
     }
-    if rescan_due && opts.backfill_from < now {
-        store
-            .set_cursor(Source::Strava, RESCAN_CURSOR, &baseline_store::ts(now))
-            .await?;
-    }
-
-    // 3. Streams → time in zone. Newest activities first. Nothing to do → no requests at all.
-    let missing = store
-        .raw_ids_missing_stream(
-            Source::Strava,
-            STREAM_KIND,
-            i64::try_from(opts.max_streams).unwrap_or(i64::MAX),
-        )
-        .await?;
     let zones = match opts.zones {
         Some(z) => Some(z),
-        None => athlete_zones(client, store, now, !missing.is_empty()).await?,
+        None => {
+            let unapplied = store.get_setting(ZONES_APPLIED_SETTING).await?.is_none();
+            athlete_zones(client, store, now, !missing.is_empty() || unapplied).await?
+        }
     };
     if let Some(z) = zones {
         reapply_zones(store, &z, report).await?;
@@ -207,7 +231,10 @@ async fn run(
             }
             Err(e) => {
                 // Skip this one for now; it is retried next run and doesn't block older activities.
-                tracing::warn!(strava_id, "Strava streams failed, skipping: {e}");
+                tracing::warn!(strava_id, "Strava streams failed, skipping for a day: {e}");
+                store
+                    .put_stream_json(raw_id, STREAM_ERROR_KIND, &now)
+                    .await?;
                 report.stream_errors += 1;
                 continue;
             }
@@ -267,10 +294,18 @@ async fn athlete_zones(
         .and_then(|s| s.parse::<DateTime<Utc>>().ok())
         .is_some_and(|t| t <= now && now - t < Duration::days(1));
     if needed && !fresh {
-        store
-            .set_setting(ZONES_FETCHED_SETTING, &baseline_store::ts(now))
-            .await?;
-        match client.zones().await {
+        let res = client.zones().await;
+        // Counts as fetched once Strava answered (even with an error such as a missing scope, so a
+        // 401 isn't refreshed on every run); a rate limit or network failure is retried next run.
+        if !matches!(
+            res,
+            Err(ConnectorError::RateLimited(_) | ConnectorError::Http(_))
+        ) {
+            store
+                .set_setting(ZONES_FETCHED_SETTING, &baseline_store::ts(now))
+                .await?;
+        }
+        match res {
             Ok(Some(z)) => {
                 if let Some(hz) = parse_zones(&z) {
                     store

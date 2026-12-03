@@ -48,9 +48,13 @@ Source: developers.strava.com/docs/rate-limits, /docs/authentication, /docs/refe
   oldest first, each paged **until an empty page** (`per_page=100`; the docs warn a short page need not be the
   last), and the cursor `activities_through` advances only past completed windows. `after`/`before` are
   treated as exclusive (windows overlap by 1 s). A cursor ahead of the clock is clamped to now.
-- **No "changed since" filter**: each run re-lists 7 days before the cursor, and once a day 60 days
-  (`rescanned_at`), for edits and late uploads (≈ 1 request per 100 activities). Older late uploads need a reset.
-  Moving the backfill start earlier walks the new range backwards from `backfilled_from`.
+- **No "changed since" filter**: each run re-lists 7 days before the cursor. Passes run in this order:
+  (1) forward from the overlap to now (the cursor is never lowered); (2) once a day (`rescanned_at`) the 60 days
+  before the overlap, for edits and late uploads (≈ 1 request per 100 activities), in its own pass that never
+  moves `activities_through` and is simply redone if interrupted; (3) when the backfill start moved earlier, a
+  walk backwards from `backfilled_from`, saving progress per window. Forward sync always runs first, so a paused
+  backward walk never starves new activities. A database without `backfilled_from` walks everything before
+  `activities_through` once. Late uploads older than 60 days need a reset.
 - **Refresh**: Strava returns the *same* access token while it has > 1 h left; the old refresh token is invalid
   once a new one is issued (persisted before use). Token-response `scope` is space-delimited.
 - Rate-limit tiers: defaults 100 read / 15 min and 1,000 / day (overall 200 / 2,000); apps past "Single Player
@@ -62,9 +66,10 @@ Source: developers.strava.com/docs/rate-limits, /docs/authentication, /docs/refe
 - Streams `time,distance,heartrate,moving` are fetched newest first (≤ `max_streams` per run), stored gzip'd
   (`streams`), and turned into time/distance in zone with the user's zones or Strava's athlete zones. 404 (no
   streams) is stored as empty so it isn't requested again. Any other failed stream request (5xx, bad body) is
-  skipped for that run (`stream_errors`) and doesn't block older activities. Athlete zones are fetched at most
-  daily, only when streams are pending; when the zones change (or first arrive), zone time is recomputed
-  from every stored stream locally.
+  marked `streams_error` and skipped for a day (`stream_errors`), so persistent failures never starve older
+  activities. Athlete zones are fetched at most daily, when streams are pending or zones were never applied,
+  and only marked fetched once Strava answered (a 429 or network error retries next run); when the zones
+  change (or first arrive), zone time is recomputed from every stored stream locally.
 - `kilojoules` (mechanical work) is stored as expended energy: × 4.184 (see docs/dedup.md). `map` and
   start/end latlng are dropped from the stored payload. A 0 m distance is stored as none.
 
