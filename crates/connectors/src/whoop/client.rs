@@ -90,7 +90,10 @@ impl WhoopClient {
             let now = Utc::now();
             self.rate_lock().update(resp.headers(), now);
             match resp.status() {
-                s if s.is_success() => return Ok(Some(resp.json().await?)),
+                s if s.is_success() => {
+                    let text = resp.text().await?;
+                    return Ok(Some(serde_json::from_str(&text)?));
+                }
                 StatusCode::NOT_FOUND => return Ok(None),
                 StatusCode::TOO_MANY_REQUESTS => {
                     let until = self
@@ -141,10 +144,12 @@ impl WhoopClient {
         if let Some(t) = next_token {
             q.push(("nextToken", t.to_string()));
         }
-        Ok(self.get(path, &q).await?.unwrap_or(Page {
-            records: Vec::new(),
-            next_token: None,
-        }))
+        // A collection never legitimately 404s: treat it as an error, so a window isn't marked synced empty.
+        self.get(path, &q).await?.ok_or(ConnectorError::Status {
+            provider: "whoop",
+            status: 404,
+            body: format!("{path} not found"),
+        })
     }
 
     pub async fn body_measurement(&self) -> Result<Option<BodyMeasurement>> {

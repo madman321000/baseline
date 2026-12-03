@@ -2,15 +2,18 @@
 //!
 //! Collections are sorted newest first and paged with `nextToken`, so (as for Strava) the run walks
 //! `[from, now)` in windows, oldest first, pages each window fully for every resource, and only then
-//! advances the cursor (`sync_cursor[whoop, through]`). Each run re-reads 2 days before the cursor:
-//! WHOOP scores workouts/sleeps/recoveries some time after they end, and `PENDING_SCORE` records are
-//! stored without scores until then.
+//! advances the cursor (`sync_cursor[whoop, through]`). Each run re-reads [`OVERLAP_DAYS`] before the
+//! cursor: WHOOP scores workouts/sleeps/recoveries after the strap uploads (which can be days late when
+//! the phone is away), and `PENDING_SCORE` records are stored without scores until then. A collection
+//! 404, a repeating `nextToken` or more than [`MAX_PAGES`] pages is an error, never an empty window.
 //!
 //! A recovery belongs to the night's sleep: its day is that sleep's wake-up date in the sleep's own
 //! offset. Sleeps and recoveries of a window are read together so the sleep is usually at hand; if not,
-//! the recovery's `created_at` date in the most recent offset seen is used.
+//! the recovery's `created_at` date in the most recent sleep offset seen (kept across runs) is used.
+//! Several main sleeps waking on the same date (a broken night) are summed; the performance % is the
+//! longest one's.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use baseline_core::model::Source;
 use baseline_store::Store;
@@ -23,7 +26,11 @@ use crate::error::{ConnectorError, Result};
 pub const CURSOR: &str = "through";
 pub const MAX_HR_SETTING: &str = "whoop.max_hr";
 pub const WINDOW_DAYS: i64 = 30;
-pub const OVERLAP_DAYS: i64 = 2;
+pub const OVERLAP_DAYS: i64 = 14;
+/// More pages than this in one 30-day window (25 records each) means paging is broken.
+pub const MAX_PAGES: usize = 200;
+/// The most recent sleep's `timezone_offset`, for dating recoveries whose sleep isn't at hand.
+pub const OFFSET_SETTING: &str = "whoop.last_offset";
 
 pub const WORKOUTS: &str = "/v2/activity/workout";
 pub const SLEEPS: &str = "/v2/activity/sleep";
@@ -63,16 +70,17 @@ async fn all_pages(
 ) -> Result<Vec<serde_json::Value>> {
     let mut out = Vec::new();
     let mut token: Option<String> = None;
-    loop {
+    let mut seen = HashSet::new();
+    for _ in 0..MAX_PAGES {
         let page = client.page(path, from, to, token.as_deref()).await?;
         out.extend(page.records);
         match page.next_token.filter(|t| !t.is_empty()) {
-            // Defend against a server repeating the same token forever.
-            Some(t) if Some(&t) != token.as_ref() => token = Some(t),
-            _ => break,
+            None => return Ok(out),
+            Some(t) if !seen.insert(t.clone()) => return Err(ConnectorError::Pagination("whoop")),
+            Some(t) => token = Some(t),
         }
     }
-    Ok(out)
+    Err(ConnectorError::Pagination("whoop"))
 }
 
 async fn run(
@@ -96,15 +104,20 @@ async fn run(
         Err(e) => tracing::warn!("could not read WHOOP body measurement: {e}"),
     }
 
+    // A cursor ahead of the clock (clock was fast, then corrected) is clamped to now.
     let through = store
         .get_cursor(Source::Whoop, CURSOR)
         .await?
-        .and_then(|c| c.parse::<DateTime<Utc>>().ok());
+        .and_then(|c| c.parse::<DateTime<Utc>>().ok())
+        .map(|t| t.min(opts.now));
     let mut from = match through {
         Some(t) => (t - Duration::days(OVERLAP_DAYS)).max(opts.backfill_from.min(t)),
         None => opts.backfill_from,
     };
-    let mut last_offset: Option<String> = None;
+    let mut last_offset: Option<String> = store.get_setting(OFFSET_SETTING).await?;
+    // Sleeps by wake date, deduplicated by id across windows: (asleep s, perf %, duration s).
+    type Night = HashMap<String, (Option<f64>, Option<f64>, f64)>;
+    let mut nights: BTreeMap<NaiveDate, Night> = BTreeMap::new();
     while from < opts.now {
         let to = (from + Duration::days(WINDOW_DAYS)).min(opts.now);
 
@@ -121,14 +134,49 @@ async fn run(
         }
 
         let mut sleep_day: HashMap<String, NaiveDate> = HashMap::new();
+        let mut touched = Vec::new();
+        let mut newest: Option<(DateTime<Utc>, String)> = None;
         for v in all_pages(client, SLEEPS, from, to).await? {
-            if let Some(tz) = v.get("timezone_offset").and_then(|t| t.as_str()) {
-                last_offset = Some(tz.to_string());
+            let start = v
+                .get("start")
+                .and_then(|t| t.as_str())
+                .and_then(|t| t.parse::<DateTime<Utc>>().ok());
+            let end = v
+                .get("end")
+                .and_then(|t| t.as_str())
+                .and_then(|t| t.parse::<DateTime<Utc>>().ok());
+            if let (Some(e), Some(tz)) = (end, v.get("timezone_offset").and_then(|t| t.as_str())) {
+                if newest.as_ref().is_none_or(|(t, _)| e > *t) {
+                    newest = Some((e, tz.to_string()));
+                }
             }
             let Some((id, date, asleep_s, perf)) = parse_sleep(&v) else {
                 continue;
             };
-            sleep_day.insert(id, date);
+            sleep_day.insert(id.clone(), date);
+            let dur = match (start, end) {
+                (Some(a), Some(b)) => (b - a).num_seconds() as f64,
+                _ => 0.0,
+            };
+            nights
+                .entry(date)
+                .or_default()
+                .insert(id, (asleep_s, perf, dur));
+            touched.push(date);
+        }
+        if let Some((_, tz)) = newest {
+            last_offset = Some(tz);
+        }
+        touched.sort();
+        touched.dedup();
+        for date in touched {
+            let Some(n) = nights.get(&date) else { continue };
+            let asleep: Vec<f64> = n.values().filter_map(|x| x.0).collect();
+            let asleep_s = (!asleep.is_empty()).then(|| asleep.iter().sum::<f64>());
+            let perf = n
+                .values()
+                .max_by(|a, b| a.2.total_cmp(&b.2))
+                .and_then(|x| x.1);
             if asleep_s.is_some() || perf.is_some() {
                 store
                     .set_recovery_sleep(date, Source::Whoop, asleep_s, perf)
@@ -149,6 +197,9 @@ async fn run(
             report.recoveries += 1;
         }
 
+        if let Some(tz) = &last_offset {
+            store.set_setting(OFFSET_SETTING, tz).await?;
+        }
         store
             .set_cursor(Source::Whoop, CURSOR, &baseline_store::ts(to))
             .await?;

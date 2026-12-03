@@ -110,14 +110,22 @@ Source: developer.whoop.com/docs/developing/oauth, developer.whoop.com/api.
 - Scopes `read:recovery read:cycles read:workout read:sleep read:body_measurement offline`, 8-character `state`.
   Refreshes go through the same locked `Auth` as Strava, so they never run concurrently.
 - Sync walks `[from, now)` in 30-day windows (oldest first); in each window it pages workouts, sleeps and
-  recoveries fully (`limit=25`, `nextToken`), then advances the single cursor `through`. Each run re-reads 2 days
-  before the cursor, so records scored after the last run (`PENDING_SCORE` → `SCORED`) are updated.
+  recoveries fully (`limit=25`, `nextToken`), then advances the single cursor `through` (clamped to now). Each run
+  re-reads 14 days before the cursor, so records scored or uploaded late (strap offline for days) are updated.
+  A collection 404, a repeating `nextToken` (any cycle) or more than 200 pages is an error: the window is not
+  marked synced. `start` is inclusive and `end` exclusive on intersecting records, so a record spanning a window
+  boundary may come twice (idempotent).
+- **Recovery and everyday activities** come through the workouts endpoint (v2 migration guide): Sauna, Ice Bath,
+  Meditation, Massage Therapy, Air Compression, Watching Sports, High Stress Work, Cooking, Cleaning, Gaming
+  (and Cold Plunge) are not ingested (`whoop::parse::NON_TRAINING`).
 - Workouts → `raw_activity` (`source_id` = UUID). `zone_one..five_milli` → Z1..Z5 seconds (zone zero is below
   Z1 and not counted), `hr_detail = zones`. `kilojoule` is expended energy (same meaning as Baseline's `kj`).
   Unscored workouts are stored without scores.
 - Main sleeps (not naps) → `recovery.sleep_s` (light + slow-wave + REM) and `sleep_perf` on the **wake-up date in
-  the sleep's own offset**. Recoveries → score, HRV (RMSSD), RHR, SpO₂, skin temp on their sleep's date; if that
-  sleep isn't in the same window, on `created_at`'s date in the most recent offset seen.
+  the sleep's own offset**. Several main sleeps waking on one date (a broken night) are summed; the performance %
+  is the longest one's. Recoveries → score, HRV (RMSSD), RHR, SpO₂, skin temp on their sleep's date; if that
+  sleep isn't in the same window, on `created_at`'s date in the newest sleep's offset (kept across runs in
+  `whoop.last_offset`; UTC before any sleep was seen). A "scored" recovery with an empty score is skipped.
 - Body measurement `max_heart_rate` → setting `whoop.max_hr` (TRIMP defaults). Cycles (day strain) are not
   ingested yet.
 - Fixtures are synthetic (built from the documented schema) until a real capture is scrubbed.

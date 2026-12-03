@@ -70,6 +70,9 @@ pub fn parse_workout(v: &Value) -> Option<(RawActivity, String)> {
         HrDetail::None
     };
     let sport_raw = w.sport_name.clone().unwrap_or_default();
+    if is_non_training(&sport_raw) {
+        return None;
+    }
     let elapsed = (w.end - w.start).num_milliseconds() as f64 / 1000.0;
     let raw = RawActivity {
         source: Source::Whoop,
@@ -93,6 +96,32 @@ pub fn parse_workout(v: &Value) -> Option<(RawActivity, String)> {
         source_app: None,
     };
     Some((raw, v.to_string()))
+}
+
+/// WHOOP logs recovery and everyday activities through the workouts endpoint (v2 migration guide).
+/// They are not training sessions: they are not ingested, so they never reach the activity list,
+/// load or dedup.
+pub const NON_TRAINING: [&str; 11] = [
+    "sauna",
+    "icebath",
+    "meditation",
+    "massagetherapy",
+    "aircompression",
+    "watchingsports",
+    "highstresswork",
+    "cooking",
+    "cleaning",
+    "gaming",
+    "coldplunge",
+];
+
+pub fn is_non_training(sport_name: &str) -> bool {
+    let key: String = sport_name
+        .chars()
+        .filter(char::is_ascii_alphanumeric)
+        .map(|c| c.to_ascii_lowercase())
+        .collect();
+    NON_TRAINING.contains(&key.as_str())
 }
 
 /// Main (non-nap) scored sleep → (wake-up local date, asleep seconds, performance %).
@@ -124,21 +153,22 @@ pub fn parse_sleep(v: &Value) -> Option<(String, NaiveDate, Option<f64>, Option<
 pub fn parse_recovery(v: &Value) -> Option<(Option<String>, Option<DateTime<Utc>>, CoreRecovery)> {
     let r: Recovery = serde_json::from_value(v.clone()).ok()?;
     let sc = r.score.as_ref().filter(|_| scored(&r.score_state))?;
-    Some((
-        r.sleep_id.clone(),
-        r.created_at,
-        CoreRecovery {
-            score: fin(sc.recovery_score).filter(|s| *s <= 100.0),
-            hrv_ms: fin(sc.hrv_rmssd_milli),
-            rhr: sc
-                .resting_heart_rate
-                .filter(|v| v.is_finite() && (25.0..=150.0).contains(v)),
-            spo2: fin(sc.spo2_percentage).filter(|s| *s <= 100.0),
-            skin_temp_c: sc.skin_temp_celsius.filter(|v| v.is_finite()),
-            sleep_s: None,
-            sleep_perf: None,
-        },
-    ))
+    let rec = CoreRecovery {
+        score: fin(sc.recovery_score).filter(|s| *s <= 100.0),
+        hrv_ms: fin(sc.hrv_rmssd_milli),
+        rhr: sc
+            .resting_heart_rate
+            .filter(|v| v.is_finite() && (25.0..=150.0).contains(v)),
+        spo2: fin(sc.spo2_percentage).filter(|s| *s <= 100.0),
+        skin_temp_c: sc.skin_temp_celsius.filter(|v| v.is_finite()),
+        sleep_s: None,
+        sleep_perf: None,
+    };
+    // A "scored" recovery with an empty score (seen while calibrating) must not blank a good row.
+    let any = [rec.score, rec.hrv_ms, rec.rhr, rec.spo2, rec.skin_temp_c]
+        .iter()
+        .any(Option::is_some);
+    any.then_some((r.sleep_id.clone(), r.created_at, rec))
 }
 
 #[cfg(test)]

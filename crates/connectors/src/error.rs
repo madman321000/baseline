@@ -23,6 +23,9 @@ pub enum ConnectorError {
     Store(#[from] baseline_store::StoreError),
     #[error("token storage: {0}")]
     TokenStore(String),
+    /// Paging did not end (a repeating `nextToken` cycle, or more pages than any real window has).
+    #[error("{0}: pagination did not end")]
+    Pagination(&'static str),
     #[error("bad URL: {0}")]
     Url(#[from] url::ParseError),
 }
