@@ -269,6 +269,29 @@ async fn insert_activity_with_id(
     sources.dedup();
     let merged = serde_json::to_string(&sources)?;
     let locked = a.user_locked as i64;
+    // Fresh ids come from a counter that only grows, so an id the UI still holds for a deleted
+    // activity never points at a different one. Reused ids (same records) are passed through.
+    let reuse = match reuse {
+        Some(id) => Some(id),
+        None => {
+            let next = sqlx::query_scalar!(
+                r#"SELECT MAX(
+                     COALESCE((SELECT CAST(value AS INTEGER) FROM settings WHERE key = 'activity.next_id'), 1),
+                     COALESCE((SELECT MAX(id) FROM activity), 0) + 1) as "next!: i64""#
+            )
+            .fetch_one(&mut *tx)
+            .await?;
+            let after = (next + 1).to_string();
+            sqlx::query!(
+                "INSERT INTO settings (key, value) VALUES ('activity.next_id', ?)
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                after
+            )
+            .execute(&mut *tx)
+            .await?;
+            Some(next)
+        }
+    };
     let id = sqlx::query_scalar!(
         r#"INSERT INTO activity (id, start_utc, end_utc, date_local, sport_family, distance_m, moving_s, avg_hr, max_hr, kj,
                                  trimp, load_method, strain, zone_json, primary_source, merged_from_json, user_locked)

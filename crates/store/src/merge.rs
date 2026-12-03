@@ -109,11 +109,13 @@ impl Store {
         }
         // Close over current activities so none is rebuilt with only part of its records.
         let mut extra: BTreeSet<i64> = BTreeSet::new();
+        let mut locked_groups: BTreeMap<i64, Vec<i64>> = BTreeMap::new();
         for id in &ids {
             if let Some((act, is_locked)) = self.activity_of_raw(*id).await? {
                 let members = self.activity_raw_ids(act).await?;
                 if is_locked {
-                    locked.extend(members);
+                    locked.extend(members.iter().copied());
+                    locked_groups.entry(act).or_insert(members);
                 } else {
                     extra.extend(members.into_iter().filter(|m| !ids.contains(m)));
                 }
@@ -122,7 +124,11 @@ impl Store {
         for c in self.candidates(&extra).await? {
             cands.insert(c.raw_id, c);
         }
-        let locked_cands = self.candidates(&locked).await?;
+        let mut locked_cands = Vec::with_capacity(locked_groups.len());
+        for members in locked_groups.values() {
+            let set: BTreeSet<i64> = members.iter().copied().collect();
+            locked_cands.push(self.candidates(&set).await?);
+        }
         let (free, held): (Vec<Candidate>, Vec<Candidate>) = cands
             .into_values()
             .filter(|c| !locked.contains(&c.raw_id))

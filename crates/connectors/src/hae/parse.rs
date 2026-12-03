@@ -393,9 +393,15 @@ pub fn parse_export_with(body: &[u8], opts: ParseOptions) -> Result<HaeParsed, H
     Ok(out)
 }
 
+/// One summarized sleep entry: (sleepStart if given, sleepEnd), hours.
+type SleepEntry = ((Option<DateTime<Utc>>, DateTime<Utc>), f64);
+
 /// Sleep: summarized (`totalSleep` hours per night) or per-segment (`value` + `qty` hours).
 /// A night counts towards the local date it *ends* on (the wake-up day). Only asleep stages count.
 fn parse_sleep(data: &[Value], out: &mut HaeParsed) {
+    // (app, wake day) → (index of its point, the entries summed into it).
+    let mut nights: std::collections::HashMap<(String, NaiveDate), (usize, Vec<SleepEntry>)> =
+        std::collections::HashMap::new();
     for p in data {
         let Some(o) = p.as_object() else {
             out.bad_points += 1;
@@ -409,16 +415,32 @@ fn parse_sleep(data: &[Value], out: &mut HaeParsed) {
             match end {
                 Some(e) if total_h.is_finite() && (0.0..=24.0).contains(&total_h) => {
                     let day = e.date_naive();
-                    // Several summarized entries for one app and wake day (a night and a nap) add up.
-                    if let Some(prev) = out.points.iter_mut().find(|q| {
-                        q.metric == metric::SLEEP_S
-                            && q.summary
-                            && q.source_app == app
-                            && q.date_local == day
-                    }) {
-                        prev.value += total_h * 3600.0;
+                    // Several summarized entries for one app and wake day (a night and a nap) add up;
+                    // an entry overlapping one already seen (the same night re-sent) replaces it.
+                    let start = date_of(o, "sleepStart").map(|t| t.with_timezone(&Utc));
+                    let span = (start, e.with_timezone(&Utc));
+                    if let Some((idx, entries)) = nights.get_mut(&(app.clone(), day)) {
+                        let overlaps =
+                            |a: &(Option<DateTime<Utc>>, DateTime<Utc>)| match (a.0, span.0) {
+                                (Some(s1), Some(s2)) => s1 < span.1 && s2 < a.1,
+                                _ => a.1 == span.1, // no start: only an identical end is the same night
+                            };
+                        if let Some(pos) = entries.iter().position(|(sp, _)| overlaps(sp)) {
+                            entries[pos] = (span, total_h);
+                            out.bad_points += 1;
+                        } else {
+                            entries.push((span, total_h));
+                        }
+                        let sum: f64 = entries.iter().map(|(_, h)| h).sum();
+                        if let Some(q) = out.points.get_mut(*idx) {
+                            q.value = sum.min(24.0) * 3600.0;
+                        }
                         continue;
                     }
+                    nights.insert(
+                        (app.clone(), day),
+                        (out.points.len(), vec![(span, total_h)]),
+                    );
                     let key = day
                         .and_time(chrono::NaiveTime::MIN)
                         .and_local_timezone(*e.offset());

@@ -499,3 +499,260 @@ async fn verify2_incremental_equals_global() {
         assert_eq!(got, want, "round {round}");
     }
 }
+
+// ---------------- verifier round 3 ----------------
+
+fn aw(id: &str, a: &str, b: &str, app: &str) -> baseline_core::model::RawActivity {
+    let mut r = raw(Source::AppleHealth, id, a, b);
+    r.source_app = Some(app.into());
+    r
+}
+
+/// Many reused + fresh ids interleaved in start order, ids created in reverse start order.
+#[tokio::test]
+async fn verify3_reuse_order_many() {
+    let s = Store::open_in_memory().await.unwrap();
+    let w = (t("2026-12-01T00:00:00Z"), t("2026-12-02T00:00:00Z"));
+    // Eight Strava sessions, ingested newest first, each recomputed -> ids descend with start.
+    for h in (0..8).rev() {
+        let st = format!("2026-12-01T{:02}:00:00Z", 6 + 2 * h);
+        let en = format!("2026-12-01T{:02}:40:00Z", 6 + 2 * h);
+        up(&s, Source::Strava, &format!("s{h}"), &st, &en).await;
+        s.recompute_merges(t(&st), t(&en), &settings())
+            .await
+            .unwrap();
+    }
+    let before: std::collections::BTreeMap<Vec<i64>, i64> = all(&s)
+        .await
+        .into_iter()
+        .map(|a| (a.raw_ids, a.activity.id))
+        .collect();
+    // WHOOP for every other session: fresh groups interleave with reused ones.
+    for h in (0..8).step_by(2) {
+        let st = format!("2026-12-01T{:02}:01:00Z", 6 + 2 * h);
+        let en = format!("2026-12-01T{:02}:41:00Z", 6 + 2 * h);
+        up(&s, Source::Whoop, &format!("w{h}"), &st, &en).await;
+    }
+    s.recompute_merges(w.0, w.1, &settings()).await.unwrap();
+    let acts = all(&s).await;
+    assert_eq!(acts.len(), 8);
+    let ids: std::collections::BTreeSet<i64> = acts.iter().map(|a| a.activity.id).collect();
+    assert_eq!(ids.len(), 8);
+    for a in &acts {
+        if let Some(old) = before.get(&a.raw_ids) {
+            assert_eq!(*old, a.activity.id, "unchanged group lost its id");
+        } else {
+            if before.values().any(|v| *v == a.activity.id) {
+                eprintln!(
+                    "ALIAS: fresh activity {:?} took stale id {}",
+                    a.raw_ids, a.activity.id
+                );
+            }
+        }
+    }
+    // Run again: all ids stable.
+    s.recompute_merges(w.0, w.1, &settings()).await.unwrap();
+    let again: Vec<(Vec<i64>, i64)> = all(&s)
+        .await
+        .into_iter()
+        .map(|a| (a.raw_ids, a.activity.id))
+        .collect();
+    let first: Vec<(Vec<i64>, i64)> = acts
+        .into_iter()
+        .map(|a| (a.raw_ids, a.activity.id))
+        .collect();
+    assert_eq!(first, again);
+}
+
+/// Merge passing a record that belongs to an activity also passed in ids: accepted, no ghost.
+#[tokio::test]
+async fn verify3_merge_record_of_passed_activity() {
+    let s = Store::open_in_memory().await.unwrap();
+    let (strava, _, later) = seed(&s).await;
+    s.recompute_merges(
+        t("2026-12-01T00:00:00Z"),
+        t("2026-12-02T00:00:00Z"),
+        &settings(),
+    )
+    .await
+    .unwrap();
+    let acts = all(&s).await;
+    let morning = acts
+        .iter()
+        .find(|a| a.raw_ids.contains(&strava))
+        .unwrap()
+        .activity
+        .id;
+    let evening = acts
+        .iter()
+        .find(|a| a.raw_ids == vec![later])
+        .unwrap()
+        .activity
+        .id;
+    let id = s
+        .merge_activities(&[morning, evening], &[later, strava], &settings())
+        .await
+        .unwrap();
+    let acts = all(&s).await;
+    assert_eq!(acts.len(), 1, "{acts:?}");
+    assert_eq!(acts[0].activity.id, id);
+    assert_eq!(acts[0].raw_ids.len(), 3);
+    // Mirror record rejected; locked-owned record not in ids rejected.
+    let m = s
+        .upsert_raw_activity(
+            &aw(
+                "m",
+                "2026-12-01T07:00:00Z",
+                "2026-12-01T07:30:00Z",
+                "Strava",
+            ),
+            "{}",
+        )
+        .await
+        .unwrap();
+    assert!(s.merge_activities(&[], &[m], &settings()).await.is_err());
+    let lone = up(
+        &s,
+        Source::Strava,
+        "x",
+        "2026-12-03T07:00:00Z",
+        "2026-12-03T07:30:00Z",
+    )
+    .await;
+    assert!(s
+        .merge_activities(&[], &[later, lone], &settings())
+        .await
+        .is_err());
+    assert!(all(&s).await.iter().all(|a| !a.raw_ids.is_empty()));
+}
+
+/// Locked {Apple Watch A, Strava S}. A second Apple Watch workout B overlaps both: it can never join
+/// that group (same feed as A) but near_locked holds it because it matches S.
+#[tokio::test]
+async fn verify3_same_feed_as_any_locked_member_not_held() {
+    let s = Store::open_in_memory().await.unwrap();
+    let a = s
+        .upsert_raw_activity(
+            &aw(
+                "a",
+                "2026-12-01T07:00:00Z",
+                "2026-12-01T08:00:00Z",
+                "Apple Watch",
+            ),
+            "{}",
+        )
+        .await
+        .unwrap();
+    let st = up(
+        &s,
+        Source::Strava,
+        "s",
+        "2026-12-01T07:00:00Z",
+        "2026-12-01T08:00:00Z",
+    )
+    .await;
+    s.merge_activities(&[], &[a, st], &settings())
+        .await
+        .unwrap();
+    s.upsert_raw_activity(
+        &aw(
+            "b",
+            "2026-12-01T07:10:00Z",
+            "2026-12-01T07:50:00Z",
+            "Apple Watch",
+        ),
+        "{}",
+    )
+    .await
+    .unwrap();
+    let r = s
+        .recompute_merges(
+            t("2026-12-01T00:00:00Z"),
+            t("2026-12-02T00:00:00Z"),
+            &settings(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(r.held_records, 0, "{r:?}");
+}
+
+/// Locked {WHOOP Other, Strava Run}. An Apple Watch Strength session matching the WHOOP Other record
+/// is held, though grouping would never join Strength to a Run group.
+#[tokio::test]
+async fn verify3_other_sport_locked_not_held() {
+    use baseline_core::model::SportFamily;
+    let s = Store::open_in_memory().await.unwrap();
+    let mut w = raw(
+        Source::Whoop,
+        "w",
+        "2026-12-01T07:00:00Z",
+        "2026-12-01T08:00:00Z",
+    );
+    w.sport_family = SportFamily::Other;
+    let w = s.upsert_raw_activity(&w, "{}").await.unwrap();
+    let st = up(
+        &s,
+        Source::Strava,
+        "s",
+        "2026-12-01T07:00:00Z",
+        "2026-12-01T07:40:00Z",
+    )
+    .await;
+    s.merge_activities(&[], &[w, st], &settings())
+        .await
+        .unwrap();
+    let mut g = aw(
+        "g",
+        "2026-12-01T07:15:00Z",
+        "2026-12-01T07:55:00Z",
+        "Apple Watch",
+    );
+    g.sport_family = SportFamily::Strength;
+    s.upsert_raw_activity(&g, "{}").await.unwrap();
+    let r = s
+        .recompute_merges(
+            t("2026-12-01T00:00:00Z"),
+            t("2026-12-02T00:00:00Z"),
+            &settings(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(r.held_records, 0, "{r:?}");
+}
+
+/// Freed ids are handed to different activities (no AUTOINCREMENT): a stale UI id silently aliases.
+#[tokio::test]
+async fn verify3_freed_id_not_aliased() {
+    let s = Store::open_in_memory().await.unwrap();
+    let a = up(
+        &s,
+        Source::Strava,
+        "a",
+        "2026-12-01T07:00:00Z",
+        "2026-12-01T07:30:00Z",
+    )
+    .await;
+    s.merge_activities(&[], &[a], &settings()).await.unwrap(); // locked id 1
+    let b = up(
+        &s,
+        Source::Whoop,
+        "b",
+        "2026-12-05T07:00:00Z",
+        "2026-12-05T07:30:00Z",
+    )
+    .await;
+    s.recompute_merges(
+        t("2026-12-05T07:00:00Z"),
+        t("2026-12-05T07:30:00Z"),
+        &settings(),
+    )
+    .await
+    .unwrap();
+    let old_b = s.activity_of_raw(b).await.unwrap().unwrap().0;
+    s.unmerge_activity(old_b, &settings()).await.unwrap(); // deletes old_b, inserts a locked one
+    let new_b = s.activity_of_raw(b).await.unwrap().unwrap().0;
+    assert_ne!(
+        old_b, new_b,
+        "deleted id {old_b} reused for a different (locked) activity"
+    );
+}

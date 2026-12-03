@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT MAX(\n                     COALESCE((SELECT CAST(value AS INTEGER) FROM settings WHERE key = 'activity.next_id'), 1),\n                     COALESCE((SELECT MAX(id) FROM activity), 0) + 1) as \"next!: i64\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "next!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "7f2a9dbdbccbf3607200791f48968edd3e415dcfbf90d12229a6ce4473a625ca"
+}

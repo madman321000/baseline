@@ -488,13 +488,13 @@ fn other_does_not_bridge_two_sports() {
 
 #[test]
 fn near_locked_matches_sessions_not_mirrors() {
-    let locked = [rec(
+    let locked = [vec![rec(
         1,
         Source::Strava,
         SportFamily::Run,
         "2026-12-01T07:00:00Z",
         40,
-    )];
+    )]];
     let watch = rec(
         2,
         Source::AppleHealth,

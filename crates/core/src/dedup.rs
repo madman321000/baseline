@@ -257,12 +257,22 @@ pub fn force_merge(cands: &[Candidate]) -> Option<Merged> {
 /// True if `c` is the same session as any of `locked` (records of user-locked activities). Such a
 /// record is held back from automatic merging rather than made into a second activity for a session
 /// the user already curated; the user attaches it or keeps it separate.
-pub fn near_locked(c: &Candidate, locked: &[Candidate]) -> bool {
-    // Records from the same feed never merge automatically, so they are never held either.
-    !is_mirror(&c.raw)
-        && locked
+pub fn near_locked(c: &Candidate, locked: &[Vec<Candidate>]) -> bool {
+    // Judged per locked activity, as automatic grouping would: never with a feed it already has, never
+    // across two different (non-Other) sports, otherwise when it matches any member.
+    if is_mirror(&c.raw) {
+        return false;
+    }
+    let sport = Some(c.raw.sport_family).filter(|f| *f != SportFamily::Other);
+    locked.iter().any(|group| {
+        let feed_taken = group.iter().any(|l| feed(&l.raw) == feed(&c.raw));
+        let group_sport = group
             .iter()
-            .any(|l| feed(&c.raw) != feed(&l.raw) && same_session(&c.raw, &l.raw))
+            .map(|l| l.raw.sport_family)
+            .find(|f| *f != SportFamily::Other);
+        let sport_clash = matches!((sport, group_sport), (Some(a), Some(b)) if a != b);
+        !feed_taken && !sport_clash && group.iter().any(|l| same_session(&c.raw, &l.raw))
+    })
 }
 
 /// True if an Apple Health app name is Strava or WHOOP writing into Health (a copy of API data).
