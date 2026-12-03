@@ -306,3 +306,39 @@ async fn connect_denied_timeout_and_unconfigured() {
         .unwrap_err();
     assert!(err.to_string().contains("not set up"), "{err}");
 }
+
+/// Verifier (M7): a connect that supersedes an earlier one for the same provider must stay
+/// cancellable. The superseded call's cleanup removes `pending[p]` unconditionally, i.e. the new
+/// call's state, so `cancel_connect` then does nothing and the new call waits for its timeout.
+#[tokio::test]
+async fn verify_m7_cancel_after_superseded_connect() {
+    let f = flow(Provider::Whoop).await;
+    let rt = Arc::new(f.rt);
+    let w = f.waiters.clone();
+    let (rt1, w1) = (rt.clone(), w.clone());
+    let first = tokio::spawn(async move {
+        rt1.connect(
+            Provider::Whoop,
+            &w1,
+            |_: &str| Ok(()),
+            StdDuration::from_secs(30),
+        )
+        .await
+    });
+    tokio::time::sleep(StdDuration::from_millis(100)).await;
+    let (rt2, w2) = (rt.clone(), w.clone());
+    let second = tokio::spawn(async move {
+        rt2.connect(
+            Provider::Whoop,
+            &w2,
+            |_: &str| Ok(()),
+            StdDuration::from_secs(3),
+        )
+        .await
+    });
+    let e1 = first.await.unwrap().unwrap_err();
+    assert!(e1.to_string().contains("cancelled"), "{e1}");
+    rt.cancel_connect(Provider::Whoop, &w);
+    let e2 = second.await.unwrap().unwrap_err();
+    assert!(e2.to_string().contains("cancelled"), "{e2}");
+}

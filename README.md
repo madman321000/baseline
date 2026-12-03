@@ -19,7 +19,9 @@ live in the macOS Keychain. There are no Baseline servers and no accounts.
 Download `Baseline_<version>_aarch64.dmg` from the GitHub release (Apple silicon, macOS 12 or newer), open it and
 drag **Baseline** to Applications.
 
-If the build is **unsigned**, macOS blocks the first launch: right-click Baseline → **Open** → **Open**, or run
+If the build is **unsigned**, macOS blocks the first launch. On macOS 15 or newer open **System Settings → Privacy &
+Security** and press **Open Anyway** next to the Baseline message (on older macOS: right-click Baseline → **Open** →
+**Open**), or run
 
 ```bash
 xattr -dr com.apple.quarantine /Applications/Baseline.app
@@ -71,7 +73,7 @@ The iPhone and the Mac must be on the same network, and the Mac awake with Basel
 endpoint listens on the network, and it refuses requests without the token; **new token** rotates it (update HAE).
 
 ## Using it
-- **Today**: recovery, HRV and resting HR against your 7-day baseline, sleep, fitness/fatigue/form, the
+- **Today**: WHOOP recovery, HRV and resting HR against your 7-day baseline, sleep, fitness/fatigue/form, the
   acute:chronic band, energy in/out, protein against target, weight trend, and today's activities.
 - **Training load**: daily TRIMP with fitness (42-day) and fatigue (7-day), form, WHOOP strain beside it, and the
   week × weekday pattern (3D, with a 2D heatmap a click away).
@@ -145,7 +147,8 @@ just setup
 just dev
 ```
 
-`just dev` runs the app with a hot-reloading UI and its own database (`BASELINE_DATA_DIR`). `npm run dev` in
+`just dev` runs the app with a hot-reloading UI against your normal data folder; `just dev-sandbox` uses a
+throwaway one (`BASELINE_DATA_DIR`). `npm run dev` in
 `ui/` shows the UI in a browser with synthetic demo data. `just check` is the full gate (format, clippy, tests,
 svelte-check, vitest). [CLAUDE.md](CLAUDE.md) has the architecture and every command;
 [docs/architecture.md](docs/architecture.md) the runtime.

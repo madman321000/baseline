@@ -47,7 +47,7 @@ export const resetActivity = (id: number) => call<void>("reset_activity", { id }
 
 export const connections = () => call<Connection[]>("connections");
 export const setClientSecret = (provider: Provider, secret: string) =>
-  call<void>("set_client_secret", { provider, secret });
+  call<Connection>("set_client_secret", { provider, secret });
 export const connect = (provider: Provider) => call<Connection>("connect", { provider });
 export const cancelConnect = (provider: Provider) => call<void>("cancel_connect", { provider });
 export const disconnect = (provider: Provider) => call<Connection>("disconnect", { provider });

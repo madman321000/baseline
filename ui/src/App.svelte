@@ -35,12 +35,21 @@
     .then((s) => (units = s.units))
     .catch(() => {});
 
-  // Coalesce bursts of change events (a sync writes many records) into one refetch.
+  // Coalesce bursts of change events (a sync writes many records) into one refetch, remembering which
+  // kinds arrived: a "data" event followed by "status" must still refetch the data.
   let timer: ReturnType<typeof setTimeout> | undefined;
   let unlisten: (() => void) | undefined;
+  let gotData = false;
+  let gotStatus = false;
   onChanged((what) => {
+    if (what === "data") gotData = true;
+    else gotStatus = true;
     clearTimeout(timer);
-    timer = setTimeout(() => (what === "data" ? tick++ : statusTick++), 400);
+    timer = setTimeout(() => {
+      if (gotData) tick++;
+      if (gotStatus) statusTick++;
+      gotData = gotStatus = false;
+    }, 400);
   }).then((u) => (unlisten = u));
   onDestroy(() => {
     clearTimeout(timer);

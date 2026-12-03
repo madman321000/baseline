@@ -25,7 +25,7 @@ jobs:
           tool: tauri-cli@2
       - run: npm ci
         working-directory: ui
-      # Signed + notarized when the Apple secrets are set (see README, "Signing and notarization"),
+      # Signed + notarized when the Apple secrets are set (see README, "Release, signing and notarization"),
       # otherwise an unsigned build.
       - name: Build
         working-directory: app

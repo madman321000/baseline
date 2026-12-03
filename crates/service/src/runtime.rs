@@ -298,7 +298,12 @@ impl Runtime {
         let rx = waiters.register(p.id(), &state);
         let url = authorize_url(auth.config(), &state)?;
         let done = |s: &Runtime| {
-            lock(&s.pending).remove(&p);
+            // Only clear our own entry: a newer connect for the same provider may have replaced it.
+            let mut pending = lock(&s.pending);
+            if pending.get(&p) == Some(&state) {
+                pending.remove(&p);
+            }
+            drop(pending);
             waiters.cancel(&state);
         };
         if let Err(e) = open(url.as_str()) {

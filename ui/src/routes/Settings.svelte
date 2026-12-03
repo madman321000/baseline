@@ -26,7 +26,14 @@
     })
     .catch((e) => (error = errText(e)));
 
-  const opt = (v: string): number | null => (v.trim() === "" ? null : Number(v));
+  /** Empty = derived default; otherwise a whole number in range, or an error message. */
+  function opt(v: string, name: string, lo: number, hi: number): number | null | string {
+    if (v.trim() === "") return null;
+    const n = Number(v);
+    return Number.isFinite(n) && n >= lo && n <= hi
+      ? n
+      : `${name} must be a number from ${lo} to ${hi}, or empty.`;
+  }
 
   async function save(e: SubmitEvent) {
     e.preventDefault();
@@ -35,7 +42,16 @@
     saved = "";
     error = "";
     try {
-      const next = await saveSettings({ ...s, hr_max: opt(hrMax), hr_rest: opt(hrRest) });
+      const max = opt(hrMax, "Max HR", 100, 240);
+      const rest = opt(hrRest, "Resting HR", 25, 120);
+      const bad = [max, rest].find((x) => typeof x === "string");
+      if (typeof bad === "string") throw bad;
+      if (!Number.isFinite(s.protein_g_per_kg)) throw "Protein target must be a number.";
+      const next = await saveSettings({
+        ...s,
+        hr_max: max as number | null,
+        hr_rest: rest as number | null,
+      });
       s = next;
       saved = "Saved.";
       onsaved(next);

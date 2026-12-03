@@ -28,18 +28,24 @@
   let selRecs = $state<Set<number>>(new Set());
   let reload = $state(0);
 
+  // Only the latest request may update the screen (a slow, older range must not win).
+  let seq = 0;
   $effect(() => {
     void tick;
+    const my = ++seq;
     void reload;
     Promise.all([activities(days), unlinkedRecords(days)])
       .then(([a, h]) => {
+        if (my !== seq) return;
         items = a;
         held = h;
         error = "";
         selActs = new Set([...selActs].filter((id) => a.some((x) => x.activity.id === id)));
         selRecs = new Set([...selRecs].filter((id) => h.some((x) => x.id === id)));
       })
-      .catch((e) => (error = errText(e)));
+      .catch((e) => {
+        if (my === seq) error = errText(e);
+      });
   });
 
   const toggle = (s: Set<number>, id: number): Set<number> => {

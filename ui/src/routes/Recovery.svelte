@@ -14,14 +14,20 @@
   let data = $state<RecoveryDay[] | null>(null);
   let error = $state("");
 
+  // Only the latest request may update the screen (a slow, older range must not win).
+  let seq = 0;
   $effect(() => {
     void tick;
+    const my = ++seq;
     recovery(days)
       .then((d) => {
+        if (my !== seq) return;
         data = d;
         error = "";
       })
-      .catch((e) => (error = errText(e)));
+      .catch((e) => {
+        if (my === seq) error = errText(e);
+      });
   });
 
   const has = (k: keyof RecoveryDay) => !!data?.some((d) => d[k] != null);

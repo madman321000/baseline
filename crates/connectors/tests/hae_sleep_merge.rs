@@ -144,3 +144,28 @@ fn vf_perf_many_points_then_sleep() {
         body.len() / 1_000_000
     );
 }
+
+/// Verifier (M7): a whole-night entry that overlaps two earlier partial entries of the same night
+/// replaces only the first one, so the second partial is still added on top.
+#[test]
+fn verify_m7_full_night_overlapping_two_partials() {
+    let a = night(
+        "2026-12-01 23:00:00 -0800",
+        "2026-12-02 02:00:00 -0800",
+        3.0,
+        "Apple Watch",
+    );
+    let b = night(
+        "2026-12-02 02:30:00 -0800",
+        "2026-12-02 06:30:00 -0800",
+        4.0,
+        "Apple Watch",
+    );
+    let full = night(
+        "2026-12-01 23:00:00 -0800",
+        "2026-12-02 06:30:00 -0800",
+        7.0,
+        "Apple Watch",
+    );
+    assert_eq!(sleep_vals(&sleep_body(&[a, b, full])), vec![7.0]);
+}

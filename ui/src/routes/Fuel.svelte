@@ -13,14 +13,20 @@
   let data = $state<FuelPoint[] | null>(null);
   let error = $state("");
 
+  // Only the latest request may update the screen (a slow, older range must not win).
+  let seq = 0;
   $effect(() => {
     void tick;
+    const my = ++seq;
     fuel(days)
       .then((d) => {
+        if (my !== seq) return;
         data = d;
         error = "";
       })
-      .catch((e) => (error = errText(e)));
+      .catch((e) => {
+        if (my === seq) error = errText(e);
+      });
   });
 </script>
 

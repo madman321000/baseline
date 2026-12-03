@@ -14,14 +14,20 @@
   let data = $state<Today | null>(null);
   let error = $state("");
 
+  // Only the latest request may update the screen (a slow, older range must not win).
+  let seq = 0;
   $effect(() => {
     void tick;
+    const my = ++seq;
     todayView()
       .then((d) => {
+        if (my !== seq) return;
         data = d;
         error = "";
       })
-      .catch((e) => (error = errText(e)));
+      .catch((e) => {
+        if (my === seq) error = errText(e);
+      });
   });
 
   const arrows: Record<Arrow, string> = {
@@ -62,7 +68,7 @@
       <div class="card tile">
         <h3>Recovery</h3>
         <div class="value">{f.num(data.recovery_score, 0, "%")}</div>
-        <div class="sub">WHOOP</div>
+        <div class="sub">{data.recovery_score == null ? "no WHOOP recovery yet" : "WHOOP"}</div>
       </div>
       <div class="card tile">
         <h3>HRV</h3>

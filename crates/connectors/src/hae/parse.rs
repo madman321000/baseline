@@ -425,12 +425,11 @@ fn parse_sleep(data: &[Value], out: &mut HaeParsed) {
                                 (Some(s1), Some(s2)) => s1 < span.1 && s2 < a.1,
                                 _ => a.1 == span.1, // no start: only an identical end is the same night
                             };
-                        if let Some(pos) = entries.iter().position(|(sp, _)| overlaps(sp)) {
-                            entries[pos] = (span, total_h);
-                            out.bad_points += 1;
-                        } else {
-                            entries.push((span, total_h));
-                        }
+                        // Every entry this one overlaps is the same night (or part of it): replace them all.
+                        let before = entries.len();
+                        entries.retain(|(sp, _)| !overlaps(sp));
+                        out.bad_points += before - entries.len();
+                        entries.push((span, total_h));
                         let sum: f64 = entries.iter().map(|(_, h)| h).sum();
                         if let Some(q) = out.points.get_mut(*idx) {
                             q.value = sum.min(24.0) * 3600.0;

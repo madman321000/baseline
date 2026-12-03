@@ -71,14 +71,26 @@ pub async fn run(
     notify: Arc<dyn Fn(Changed) + Send + Sync>,
 ) {
     sync_providers(&rt, false, notify.as_ref()).await;
+    // One deadline that only a sync moves: HAE ingests (often more frequent than the interval) must
+    // not keep pushing the periodic sync back.
+    let due_after = |rt: &Runtime| tokio::time::Instant::now() + next_wait(rt, Utc::now());
+    let mut due = due_after(&rt);
     loop {
-        let wait = next_wait(&rt, Utc::now());
         tokio::select! {
-            _ = tokio::time::sleep(wait) => sync_providers(&rt, false, notify.as_ref()).await,
+            _ = tokio::time::sleep_until(due) => {
+                sync_providers(&rt, false, notify.as_ref()).await;
+                due = due_after(&rt);
+            }
             cmd = rx.recv() => match cmd {
                 None => break,
-                Some(Command::SyncNow) => sync_providers(&rt, false, notify.as_ref()).await,
-                Some(Command::SyncIfStale) => sync_providers(&rt, true, notify.as_ref()).await,
+                Some(Command::SyncNow) => {
+                    sync_providers(&rt, false, notify.as_ref()).await;
+                    due = due_after(&rt);
+                }
+                Some(Command::SyncIfStale) => {
+                    sync_providers(&rt, true, notify.as_ref()).await;
+                    due = due_after(&rt);
+                }
                 Some(Command::Ingested(w)) => {
                     if let Some((a, b)) = w {
                         if let Err(e) = rt.recompute(a, b, Utc::now()).await {
