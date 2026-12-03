@@ -28,7 +28,8 @@ Data flow: connectors → `raw_*` tables → `core::dedup` → `activity` (+ `ac
 - `just dev` — run the app with hot-reload UI
 - `just check` — **the gate**: fmt check, clippy `-D warnings`, nextest, svelte-check, vitest
 - `just check-fast` — fmt + clippy + core tests (Stop hook)
-- `just test`, `just fmt`, `just bundle` (macOS .app/.dmg)
+- `just test`, `just fmt`, `just bundle` (macOS .app/.dmg; signed + notarized when the `APPLE_*` env vars are set, see README)
+- `scripts/measure-memory.sh [secs]` — RSS of the running app on macOS (README "Memory footprint")
 - `just bindings` — regenerate `ui/src/lib/bindings/*.ts` from Rust (ts-rs). Run after changing any `#[ts(export)]` type.
 - `just sqlx-prepare` — regenerate `.sqlx/` after changing a SQL query or migration (queries are compile-time checked offline)
 - `just migration <name>` — new reversible migration

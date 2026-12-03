@@ -25,9 +25,24 @@ jobs:
           tool: tauri-cli@2
       - run: npm ci
         working-directory: ui
-      - name: Build (unsigned)
+      # Signed + notarized when the Apple secrets are set (see README, "Signing and notarization"),
+      # otherwise an unsigned build.
+      - name: Build
         working-directory: app
-        run: cargo tauri build --target aarch64-apple-darwin
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          set -euo pipefail
+          if [ -z "${APPLE_CERTIFICATE}" ]; then
+            unset APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID
+            echo "No signing secrets: building unsigned (ad-hoc)."
+          fi
+          cargo tauri build --target aarch64-apple-darwin
       - name: Collect artifacts
         run: |
           set -euo pipefail
@@ -42,5 +57,5 @@ jobs:
         run: |
           gh release create "$GITHUB_REF_NAME" dist/* \
             --title "Baseline $GITHUB_REF_NAME" \
-            --notes "Unsigned build. First launch: right-click → Open, or run: xattr -dr com.apple.quarantine /Applications/Baseline.app" \
+            --notes "If this build is unsigned, on first launch right-click Baseline → Open (or run: xattr -dr com.apple.quarantine /Applications/Baseline.app)." \
             || gh release upload "$GITHUB_REF_NAME" dist/* --clobber

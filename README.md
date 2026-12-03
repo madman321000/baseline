@@ -1,29 +1,194 @@
 # Baseline
 
 A macOS-only, local-first training dashboard. It pulls **Strava** and **WHOOP**, receives **Apple Health**
-(including MacroFactor nutrition) from **Health Auto Export**, merges duplicate sessions, and shows load, readiness, fuel,
-running paces and HR zones. All data stays on your Mac.
+(including MacroFactor nutrition) from the iPhone app **Health Auto Export**, merges duplicate sessions into one
+activity each, and shows load, readiness, fuel, running paces and HR zones. All data stays on your Mac; secrets
+live in the macOS Keychain. There are no Baseline servers and no accounts.
 
-> Status: under construction (milestone M0). The full setup guide lands with M8.
+## Contents
+- [Install](#install)
+- [Connect your data](#connect-your-data)
+- [Using it](#using-it)
+- [Your data](#your-data)
+- [Develop](#develop)
+- [Release, signing and notarization](#release-signing-and-notarization)
+- [Memory footprint](#memory-footprint)
 
-## Prerequisites (once)
+## Install
+
+Download `Baseline_<version>_aarch64.dmg` from the GitHub release (Apple silicon, macOS 12 or newer), open it and
+drag **Baseline** to Applications.
+
+If the build is **unsigned**, macOS blocks the first launch: right-click Baseline → **Open** → **Open**, or run
+
+```bash
+xattr -dr com.apple.quarantine /Applications/Baseline.app
+```
+
+Baseline lives in the menu bar (tray: Open / Sync now / Quit). Closing the window keeps it running so the Health
+Auto Export receiver stays available; **Settings → Open at login** starts it with your Mac.
+
+To build it yourself instead, see [Develop](#develop) and run `just bundle`.
+
+## Connect your data
+
+Open **Connections**. Each source is independent; connect whichever you use.
+
+### Strava
+1. At [strava.com/settings/api](https://www.strava.com/settings/api) create an API application. Set
+   **Authorization Callback Domain** to `127.0.0.1`.
+2. In Baseline, paste the **Client ID** and **Client Secret** and press **Save**. The secret goes to the Keychain.
+3. Press **Connect**, sign in to Strava in the browser and allow access. Baseline asks for
+   `read,activity:read_all,profile:read_all` (private activities and your heart-rate zones); connecting fails if
+   `activity:read_all` is unticked.
+4. The first sync backfills **History to fetch** days (Settings, default 365). Strava allows 100 read requests per
+   15 minutes, so a long backfill pauses at the limit and resumes by itself; the card shows when.
+
+### WHOOP
+1. At [developer-dashboard.whoop.com](https://developer-dashboard.whoop.com) create an app with the scopes
+   `read:recovery read:cycles read:workout read:sleep read:body_measurement` and `offline`.
+   Add the redirect URI shown on the WHOOP card (`http://127.0.0.1:8766/oauth/callback/whoop` by default).
+2. Paste the Client ID and Secret, **Save**, then **Connect**.
+
+> Not yet verified: whether WHOOP's dashboard accepts an `http://127.0.0.1` redirect URI for every app type. If it
+> refuses, please open an issue with the message it shows.
+
+### Apple Health via Health Auto Export (HAE)
+Your iPhone pushes Apple Health data to Baseline over your local network. Nutrition from **MacroFactor** arrives
+this way: in MacroFactor, allow it to write nutrition to Apple Health.
+
+1. On the **Connections** screen, note the **URL** (your Mac's LAN address, port 8765) and the **token**.
+2. In Health Auto Export → Automations, add a **REST API** automation for **Health Metrics**:
+   - URL: the URL from Baseline; Header: `X-Baseline-Token` = the token
+   - Export Format **JSON**, Export Version **2**
+   - Date Range **Default** or **Previous 7 Days**; Sync Cadence as you like (e.g. every hour)
+   - **Summarize Data** on (recommended). If you turn it off, also turn off **Settings → Health Auto Export
+     "Summarize Data" is on** in Baseline: the two must match.
+3. Add a second automation the same way for **Workouts** (include heart-rate data).
+4. Run each once (*Manual export*). The card shows the last push and which apps were seen (look for MacroFactor).
+
+The iPhone and the Mac must be on the same network, and the Mac awake with Baseline running. Only the HAE
+endpoint listens on the network, and it refuses requests without the token; **new token** rotates it (update HAE).
+
+## Using it
+- **Today**: recovery, HRV and resting HR against your 7-day baseline, sleep, fitness/fatigue/form, the
+  acute:chronic band, energy in/out, protein against target, weight trend, and today's activities.
+- **Training load**: daily TRIMP with fitness (42-day) and fatigue (7-day), form, WHOOP strain beside it, and the
+  week × weekday pattern (3D, with a 2D heatmap a click away).
+- **Running**: weekly distance, time in HR zones (runs or all training), a weekly table (pace per zone, best km),
+  pace against HR.
+- **Recovery**, **Fuel**: trends of each measure, and the previous day's load against next-morning HRV.
+- **Activities**: every session once, with the source records behind it. Select activities to **merge** them,
+  **split** one into its records, or **reset** an edited one to automatic merging. Records that overlap an
+  activity you edited appear under **Needs review** instead of being merged silently.
+
+How every number is computed: [docs/metrics.md](docs/metrics.md). How duplicates are merged and which source wins
+each daily metric: [docs/dedup.md](docs/dedup.md).
+
+## Your data
+- **Database**: `~/Library/Application Support/dev.baseline.desktop/baseline.sqlite` (SQLite). **Settings** shows
+  the exact path.
+- **Logs**: `~/Library/Logs/Baseline/` (no tokens or health values are logged).
+- **Secrets**: Keychain, service `dev.baseline.desktop` (accounts `strava.tokens`, `strava.client_secret`,
+  `whoop.tokens`, `whoop.client_secret`, `hae.token`).
+- **Export**: quit Baseline and copy `baseline.sqlite`; open it with any SQLite tool (`sqlite3`, DB Browser). Raw
+  records are kept as received (`raw_activity`, `metric_point`, …), merged ones in `activity`.
+- **Reset**: quit Baseline, then
+
+  ```bash
+  rm -rf ~/Library/Application\ Support/dev.baseline.desktop
+  ```
+
+  and, to remove the secrets too, for each account above:
+
+  ```bash
+  security delete-generic-password -s dev.baseline.desktop -a strava.tokens
+  ```
+
+  **Disconnect** on the Connections screen removes a provider's tokens but keeps its data.
+
+## Develop
+
+Prerequisites (once):
 
 ```bash
 xcode-select --install
-curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
-brew install just node@22
-cargo install tauri-cli --version "^2" --locked
-cargo install cargo-nextest --locked
-cargo install sqlx-cli --version "^0.9" --no-default-features --features sqlite,rustls --locked   # only for migrations
 ```
-
-Rust 1.92 or newer.
-
-## Quick start (dev)
 
 ```bash
-just setup   # checks tools, npm ci, builds the UI once
-just dev     # app with hot-reloading UI
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
 ```
 
-See [CLAUDE.md](CLAUDE.md) for the architecture and the commands.
+```bash
+brew install just node@22
+```
+
+```bash
+cargo install tauri-cli --version "^2" --locked
+```
+
+```bash
+cargo install cargo-nextest --locked
+```
+
+```bash
+cargo install sqlx-cli --version "^0.9" --no-default-features --features sqlite,rustls --locked
+```
+
+(sqlx-cli is only needed for new migrations.) Rust 1.92 or newer.
+
+```bash
+just setup
+```
+
+```bash
+just dev
+```
+
+`just dev` runs the app with a hot-reloading UI and its own database (`BASELINE_DATA_DIR`). `npm run dev` in
+`ui/` shows the UI in a browser with synthetic demo data. `just check` is the full gate (format, clippy, tests,
+svelte-check, vitest). [CLAUDE.md](CLAUDE.md) has the architecture and every command;
+[docs/architecture.md](docs/architecture.md) the runtime.
+
+## Release, signing and notarization
+
+`just bundle` builds `Baseline.app` and a `.dmg` locally. Pushing a tag `v*` runs
+`.github/workflows/release.yml` on macOS and attaches the `.dmg` and a zipped `.app` to a GitHub release:
+
+```bash
+git tag v0.1.0 && git push origin v0.1.0
+```
+
+Without signing secrets the build is ad-hoc signed (see [Install](#install) for the first launch). To ship a
+**signed and notarized** build with your Apple Developer account:
+
+1. In Xcode → Settings → Accounts (or developer.apple.com → Certificates), create a **Developer ID Application**
+   certificate. Export it from Keychain Access as a `.p12` with a password.
+2. Create an app-specific password at [account.apple.com](https://account.apple.com) (Sign-In and Security →
+   App-Specific Passwords). Note your **Team ID** (developer.apple.com → Membership).
+3. In the GitHub repository → Settings → Secrets and variables → Actions, add:
+
+   | Secret | Value |
+   |---|---|
+   | `APPLE_CERTIFICATE` | the `.p12`, base64: `base64 -i cert.p12 \| pbcopy` |
+   | `APPLE_CERTIFICATE_PASSWORD` | the `.p12` password |
+   | `APPLE_SIGNING_IDENTITY` | e.g. `Developer ID Application: Your Name (TEAMID)` |
+   | `APPLE_ID` | your Apple ID email |
+   | `APPLE_PASSWORD` | the app-specific password |
+   | `APPLE_TEAM_ID` | your Team ID |
+
+4. Push a tag. The workflow passes these to `cargo tauri build`, which signs, notarizes and staples the app.
+
+To sign locally instead, export the same variables in your shell before `just bundle`.
+
+## Memory footprint
+
+Targets: under ~40 MB for the app process while idle in the tray, under ~200 MB in total with the window open
+(the WebKit view is most of it). Measure on your Mac with:
+
+```bash
+scripts/measure-memory.sh 60
+```
+
+> Not measured yet: the builds so far ran on Linux CI containers. The numbers will be added here from a release
+> build on Apple silicon.
