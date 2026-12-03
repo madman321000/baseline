@@ -1,0 +1,123 @@
+import { describe, expect, it } from "vitest";
+import type { LoadPoint } from "../lib/bindings/LoadPoint";
+import type { WeekCell } from "../lib/bindings/WeekCell";
+import type { WeeklyZones } from "../lib/bindings/WeeklyZones";
+import { formOption, loadOption, maxLoad, weekBars3dOption, weekHeatOption } from "./load.options";
+import { paceHrOption, weeklyDistanceOption, zonesStackedOption } from "./running.options";
+import { energyOption, weightOption } from "./recovery.options";
+import { series, zones } from "./theme";
+
+const pt = (date: string, load: number, tsb: number): LoadPoint => ({
+  date,
+  load,
+  atl: load / 2,
+  ctl: load / 4,
+  tsb,
+  acwr: null,
+});
+
+describe("load options", () => {
+  it("plots load, fitness and fatigue on one axis", () => {
+    const o = loadOption([pt("2026-12-01", 54.04768, 0), pt("2026-12-02", 0, -3)]) as any;
+    expect(Array.isArray(o.yAxis)).toBe(false);
+    expect(o.series.map((s: any) => s.name)).toEqual([
+      "Daily load",
+      "Fitness (CTL)",
+      "Fatigue (ATL)",
+    ]);
+    expect(o.series[0].data).toEqual([54, 0]);
+    expect(o.series[1].lineStyle.color).toBe(series[0]);
+  });
+
+  it("colors form by sign", () => {
+    const o = formOption([pt("2026-12-01", 0, 2.26), pt("2026-12-02", 0, -1)]) as any;
+    expect(o.series[0].data[0].value).toBe(2.3);
+    expect(o.series[0].data[0].itemStyle.color).toBe(series[0]);
+    expect(o.series[0].data[1].itemStyle.color).not.toBe(series[0]);
+  });
+
+  it("maps week cells to weekday × week indices for both heroes", () => {
+    const w: WeekCell[] = [
+      { week_start: "2026-11-30", weekday: 2, load: 40 },
+      { week_start: "2026-11-23", weekday: 0, load: 10 },
+    ];
+    expect(maxLoad(w)).toBe(40);
+    expect(maxLoad([])).toBe(1);
+    const heat = weekHeatOption(w) as any;
+    expect(heat.series[0].data).toEqual([
+      [2, 1, 40],
+      [0, 0, 10],
+    ]);
+    const bars = weekBars3dOption(w) as any;
+    expect(bars.grid3D.viewControl.autoRotate).toBe(true);
+    expect(bars.grid3D.viewControl.autoRotateSpeed).toBeLessThanOrEqual(6);
+  });
+});
+
+describe("running options", () => {
+  it("converts distance to the display unit", () => {
+    const wk = {
+      week_start: "2026-11-30",
+      run_count: 1,
+      distance_m: 16093.44,
+      moving_s: 3600,
+      avg_pace_s_per_km: null,
+      longest_run_m: 0,
+      longest_run_pace_s_per_km: null,
+      pace_by_zone_s_per_km: [null, null, null, null, null] as [null, null, null, null, null],
+      best_km_s: null,
+    };
+    expect((weeklyDistanceOption([wk], "metric") as any).series[0].data).toEqual([16.09]);
+    expect((weeklyDistanceOption([wk], "imperial") as any).series[0].data).toEqual([10]);
+  });
+
+  it("stacks five zones in the ordinal ramp", () => {
+    const w: WeeklyZones = {
+      week_start: "2026-11-30",
+      minutes: [1, 2, 3, 4, 0],
+      percent: [10, 20, 30, 40, 0],
+    };
+    const o = zonesStackedOption([w]) as any;
+    expect(o.series).toHaveLength(5);
+    expect(o.series.map((s: any) => s.itemStyle.color)).toEqual([...zones]);
+    expect(o.series[3].data).toEqual([40]);
+  });
+
+  it("drops runs without HR and converts pace per mile", () => {
+    const o = paceHrOption(
+      [
+        { date: "2026-12-01", distance_m: 5000, pace_s_per_km: 300, avg_hr: 150.4 },
+        { date: "2026-12-02", distance_m: 5000, pace_s_per_km: 300, avg_hr: null },
+      ],
+      "imperial",
+    ) as any;
+    // 300 s/km × 1.609344 = 482.8 s/mi
+    expect(o.series[0].data).toEqual([[150, 483, "2026-12-01", 0]]);
+  });
+});
+
+describe("fuel options", () => {
+  const fp = (kin: number | null, w: number | null) => ({
+    date: "2026-12-01",
+    fuel: {
+      energy_in_kcal: kin,
+      energy_out_kcal: 2300,
+      balance_kcal: null,
+      protein_g: null,
+      protein_g_per_kg: null,
+      protein_target_g: null,
+    },
+    weight_kg: w,
+    weight_trend_kg: w,
+  });
+
+  it("keeps in and out as separate series", () => {
+    const o = energyOption([fp(2500, null)]) as any;
+    expect(o.series.map((s: any) => s.data[0])).toEqual([2500, 2300]);
+  });
+
+  it("converts weight and leaves gaps", () => {
+    const o = weightOption([fp(null, 80), fp(null, null)], "imperial") as any;
+    expect(o.series[0].data).toEqual([176.4, null]);
+  });
+});

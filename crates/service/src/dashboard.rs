@@ -529,16 +529,7 @@ pub async fn activities(
         for id in &r.raw_ids {
             if let Some(row) = store.raw_activity(*id).await? {
                 let x = row.raw;
-                raws.push(RawSummary {
-                    id: row.id,
-                    source: x.source,
-                    source_app: x.source_app,
-                    sport_raw: x.sport_raw,
-                    start_utc: x.start_utc,
-                    end_utc: x.end_utc,
-                    distance_m: x.distance_m,
-                    avg_hr: x.avg_hr,
-                });
+                raws.push(raw_summary(row.id, x));
             }
         }
         out.push(ActivityItem {
@@ -547,5 +538,44 @@ pub async fn activities(
             raws,
         });
     }
+    Ok(out)
+}
+
+fn raw_summary(id: i64, x: baseline_core::model::RawActivity) -> RawSummary {
+    RawSummary {
+        id,
+        source: x.source,
+        source_app: x.source_app,
+        sport_raw: x.sport_raw,
+        start_utc: x.start_utc,
+        end_utc: x.end_utc,
+        distance_m: x.distance_m,
+        avg_hr: x.avg_hr,
+    }
+}
+
+/// Records in `[from, to]` that belong to no activity and are not mirrors: held back next to a
+/// user-locked activity (or left by an unmerge). The Activities screen asks the user to place them.
+pub async fn unlinked_records(
+    store: &Store,
+    s: &Settings,
+    from: NaiveDate,
+    to: NaiveDate,
+) -> Result<Vec<RawSummary>> {
+    let (lo, hi) = (day_start(s, from), day_start(s, to) + Duration::days(1));
+    let mut out = Vec::new();
+    for id in store.unlinked_raw_ids().await? {
+        let Some(row) = store.raw_activity(id).await? else {
+            continue;
+        };
+        if baseline_core::dedup::is_mirror(&row.raw)
+            || row.raw.start_utc < lo
+            || row.raw.start_utc >= hi
+        {
+            continue;
+        }
+        out.push(raw_summary(row.id, row.raw));
+    }
+    out.sort_by_key(|r| std::cmp::Reverse(r.start_utc));
     Ok(out)
 }

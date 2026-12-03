@@ -1,0 +1,163 @@
+<script lang="ts">
+  import { appInfo, errText, getSettings, saveSettings } from "../lib/api";
+  import type { AppInfo } from "../lib/bindings/AppInfo";
+  import type { Settings } from "../lib/bindings/Settings";
+  import Loading from "../components/Loading.svelte";
+
+  let { onsaved }: { onsaved: (s: Settings) => void } = $props();
+
+  let s = $state<Settings | null>(null);
+  let info = $state<AppInfo | null>(null);
+  let error = $state("");
+  let saved = $state("");
+  let saving = $state(false);
+  // Optional numbers are edited as text: empty = derived default.
+  let hrMax = $state("");
+  let hrRest = $state("");
+
+  const zones: string[] = (Intl as any).supportedValuesOf?.("timeZone") ?? [];
+
+  Promise.all([getSettings(), appInfo()])
+    .then(([x, i]) => {
+      s = x;
+      info = i;
+      hrMax = x.hr_max == null ? "" : String(x.hr_max);
+      hrRest = x.hr_rest == null ? "" : String(x.hr_rest);
+    })
+    .catch((e) => (error = errText(e)));
+
+  const opt = (v: string): number | null => (v.trim() === "" ? null : Number(v));
+
+  async function save(e: SubmitEvent) {
+    e.preventDefault();
+    if (!s) return;
+    saving = true;
+    saved = "";
+    error = "";
+    try {
+      const next = await saveSettings({ ...s, hr_max: opt(hrMax), hr_rest: opt(hrRest) });
+      s = next;
+      saved = "Saved.";
+      onsaved(next);
+    } catch (err) {
+      error = errText(err);
+    } finally {
+      saving = false;
+    }
+  }
+</script>
+
+<section class="page">
+  <div class="page-head"><h1>Settings</h1></div>
+  {#if !s}
+    <Loading {error} />
+  {:else}
+    <form class="grid" onsubmit={save}>
+      <div class="card">
+        <h2>General</h2>
+        <div class="grid fields">
+          <label class="field">
+            Time zone (for "day" boundaries)
+            <input list="zones" bind:value={s.timezone} spellcheck="false" />
+            <datalist id="zones">
+              {#each zones as z (z)}<option value={z}></option>{/each}
+            </datalist>
+          </label>
+          <label class="field">
+            Units
+            <select bind:value={s.units}>
+              <option value="metric">Metric (km, kg)</option>
+              <option value="imperial">Imperial (mi, lb)</option>
+            </select>
+          </label>
+          <label class="field row-field">
+            <input type="checkbox" bind:checked={s.launch_at_login} />
+            Open at login (keeps the Health Auto Export receiver running)
+          </label>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Heart rate and load</h2>
+        <p class="small muted">
+          Used for TRIMP. Leave empty to derive them: max HR from WHOOP or your highest recorded HR,
+          resting HR from the last 30 days.
+        </p>
+        <div class="grid fields">
+          <label class="field">
+            Max HR (bpm)
+            <input inputmode="numeric" bind:value={hrMax} placeholder="derived" />
+          </label>
+          <label class="field">
+            Resting HR (bpm)
+            <input inputmode="numeric" bind:value={hrRest} placeholder="derived" />
+          </label>
+          <label class="field">
+            TRIMP formula
+            <select bind:value={s.sex}>
+              <option value="male">Male coefficients</option>
+              <option value="female">Female coefficients</option>
+            </select>
+          </label>
+          <label class="field">
+            Protein target (g per kg)
+            <input type="number" step="0.1" min="0" bind:value={s.protein_g_per_kg} />
+          </label>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Sync</h2>
+        <div class="grid fields">
+          <label class="field">
+            Sync Strava and WHOOP every (minutes)
+            <input type="number" min="5" bind:value={s.sync_minutes} />
+          </label>
+          <label class="field">
+            History to fetch (days)
+            <input type="number" min="1" bind:value={s.backfill_days} />
+          </label>
+          <label class="field row-field">
+            <input type="checkbox" bind:checked={s.hae_summarize} />
+            Health Auto Export "Summarize Data" is on (must match the app's setting)
+          </label>
+          <label class="field">
+            Health Auto Export port
+            <input type="number" min="1024" max="65535" bind:value={s.hae_port} />
+          </label>
+          <label class="field">
+            OAuth callback port
+            <input type="number" min="1024" max="65535" bind:value={s.oauth_port} />
+          </label>
+        </div>
+        <p class="small muted">Port changes apply after restarting Baseline.</p>
+      </div>
+
+      <div class="row">
+        <button class="btn primary" type="submit" disabled={saving}>Save</button>
+        {#if saved}<span class="muted small" role="status">{saved}</span>{/if}
+        {#if error}<span class="error" role="alert">{error}</span>{/if}
+      </div>
+    </form>
+
+    {#if info}
+      <div class="card small muted">
+        <div>Baseline {info.version}</div>
+        <div>Data: <code>{info.data_dir}</code></div>
+        <div>Logs: <code>{info.log_dir}</code></div>
+      </div>
+    {/if}
+  {/if}
+</section>
+
+<style>
+  .fields {
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  }
+  .row-field {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--text);
+  }
+</style>

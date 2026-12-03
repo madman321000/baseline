@@ -14,7 +14,8 @@ All data stays on the Mac; secrets live in the macOS Keychain. `PLAN.md` is the 
 | `crates/store` | SQLite via sqlx. `migrations/`, repositories, idempotent upserts, `sync_cursor`. |
 | `crates/connectors` | `oauth.rs` (shared OAuth + `TokenStore`), `strava/`, `whoop/`, `hae/`. Parsers (pure, snapshot-tested), HTTP clients, `sync(client, store, opts) -> SyncReport`. |
 | `crates/server` | axum: `GET /oauth/callback/{provider}`, `POST /hae/ingest` (token header `X-Baseline-Token`). |
-| `app/` | Tauri shell: commands (the UI's only API), sync scheduler, Keychain, tray. |
+| `crates/service` | Tauri-free runtime: settings, secrets trait, OAuth connect, sync + scheduler, dashboard queries → DTOs. |
+| `app/` | Tauri shell: thin commands over `service` (the UI's only API), Keychain, tray, autostart. |
 | `ui/` | Vite + Svelte 5 + ECharts (+ echarts-gl lazily). **Never computes metrics** — calls Tauri commands. |
 | `fixtures/` | Scrubbed real payloads used by parser tests. |
 | `docs/` | `architecture.md`, `metrics.md`, `dedup.md`, `sources.md` (verified API facts), `adr/`. |
@@ -81,7 +82,11 @@ Data flow: connectors → `raw_*` tables → `core::dedup` → `activity` (+ `ac
 - Add I/O, async or platform deps to `crates/core`.
 - Sum the same daily metric across sources (pick one source by precedence).
 
+## UI status
+- Screens: Today, Training load, Running, Recovery, Fuel, Activities (merge/split/reset + held records "Needs review"),
+  Connections (Strava/WHOOP credentials + OAuth, HAE URL/token), Settings. `npm run dev` in `ui/` shows demo data.
+
 ## Connector status
 - **HAE**: `POST /hae/ingest` (`crates/server/src/hae.rs`), JSON export format v2, parser in `connectors/src/hae/`. Metrics + workouts (+ HR samples stream). Fixtures are synthetic until a real scrubbed export is captured. Source-app filtering at merge time.
-- **Strava**: `connectors/src/strava/`. OAuth (localhost callback), rate-limit aware (`X-RateLimit-*`, `X-ReadRateLimit-*`), windowed cursor-resumed backfill, streams → zone time. Fixtures synthetic until a real capture is scrubbed. Scheduler wiring lands with the app runtime (M7).
-- **WHOOP**: `connectors/src/whoop/`. OAuth v2 API, `offline` scope (sent on refresh too), `nextToken` pagination (limit ≤ 25), windowed cursor with 14-day re-read; non-training activities (sauna, meditation…) skipped; workouts (zone durations), main sleeps and recoveries → `recovery` by wake-up date. Fixtures synthetic. Scheduler wiring in M7.
+- **Strava**: `connectors/src/strava/`. OAuth (localhost callback), rate-limit aware (`X-RateLimit-*`, `X-ReadRateLimit-*`), windowed cursor-resumed backfill, streams → zone time. Fixtures synthetic until a real capture is scrubbed.
+- **WHOOP**: `connectors/src/whoop/`. OAuth v2 API, `offline` scope (sent on refresh too), `nextToken` pagination (limit ≤ 25), windowed cursor with 14-day re-read; non-training activities (sauna, meditation…) skipped; workouts (zone durations), main sleeps and recoveries → `recovery` by wake-up date. Fixtures synthetic.

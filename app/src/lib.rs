@@ -223,6 +223,7 @@ pub fn run() {
             commands::recovery,
             commands::fuel,
             commands::activities,
+            commands::unlinked_records,
             commands::merge_activities,
             commands::unmerge_activity,
             commands::reset_activity,

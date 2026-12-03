@@ -3,7 +3,7 @@
 use std::time::Duration as StdDuration;
 
 use baseline_service::dashboard::{
-    self, ActivityItem, FuelPoint, RecoveryDay, Running, Today, TrainingLoad,
+    self, ActivityItem, FuelPoint, RawSummary, RecoveryDay, Running, Today, TrainingLoad,
 };
 use baseline_service::scheduler::Command;
 use baseline_service::secrets::{hae_token, rotate_hae_token};
@@ -142,6 +142,15 @@ pub async fn activities(st: State<'_, AppState>, days: i64) -> Res<Vec<ActivityI
     let to = today(&st);
     let from = to - Duration::days(days.clamp(1, 3650) - 1);
     dashboard::activities(&st.rt.store, &st.rt.settings(), from, to)
+        .await
+        .map_err(err)
+}
+
+#[tauri::command]
+pub async fn unlinked_records(st: State<'_, AppState>, days: i64) -> Res<Vec<RawSummary>> {
+    let to = today(&st);
+    let from = to - Duration::days(days.clamp(1, 3650) - 1);
+    dashboard::unlinked_records(&st.rt.store, &st.rt.settings(), from, to)
         .await
         .map_err(err)
 }

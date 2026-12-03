@@ -201,3 +201,63 @@ async fn empty_store_is_all_none() {
             .is_empty()
     );
 }
+
+#[tokio::test]
+async fn unlinked_records_lists_held_records_but_not_mirrors() {
+    let s = store().await;
+    let st = settings();
+    let ms = MergeSettings {
+        tz: st.tz(),
+        hr: dashboard::hr_params(&s, &st, d("2026-12-01"))
+            .await
+            .unwrap(),
+    };
+    // Lock the Strava run, then a Watch record of the same session arrives: held back.
+    let acts = dashboard::activities(&s, &st, d("2026-12-01"), d("2026-12-01"))
+        .await
+        .unwrap();
+    s.merge_activities(&[acts[0].activity.id], &[], &ms)
+        .await
+        .unwrap();
+    let watch = |id: &str, app: &str| RawActivity {
+        source: Source::AppleHealth,
+        source_id: id.into(),
+        start_utc: t("2026-12-01T07:01:00Z"),
+        end_utc: t("2026-12-01T07:29:00Z"),
+        sport_raw: "Running".into(),
+        sport_family: SportFamily::Run,
+        distance_m: Some(5900.0),
+        moving_s: Some(1680.0),
+        elapsed_s: Some(1680.0),
+        avg_hr: Some(149.0),
+        max_hr: None,
+        kj: None,
+        strain: None,
+        zone_time: None,
+        hr_detail: HrDetail::Summary,
+        source_app: Some(app.into()),
+    };
+    let held = s
+        .upsert_raw_activity(&watch("w1", "Apple Watch"), "{}")
+        .await
+        .unwrap();
+    s.upsert_raw_activity(&watch("m1", "Strava"), "{}")
+        .await
+        .unwrap();
+    let r = s
+        .recompute_merges(t("2026-12-01T07:00:00Z"), t("2026-12-01T07:30:00Z"), &ms)
+        .await
+        .unwrap();
+    assert_eq!(r.held_records, 1);
+    let un = dashboard::unlinked_records(&s, &st, d("2026-12-01"), d("2026-12-01"))
+        .await
+        .unwrap();
+    assert_eq!(un.iter().map(|x| x.id).collect::<Vec<_>>(), vec![held]);
+    // Outside the range: nothing.
+    assert!(
+        dashboard::unlinked_records(&s, &st, d("2026-12-02"), d("2026-12-03"))
+            .await
+            .unwrap()
+            .is_empty()
+    );
+}
