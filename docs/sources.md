@@ -85,6 +85,29 @@ Source: developer.whoop.com/docs/developing/oauth, developer.whoop.com/api.
   - `score`: `respiratory_rate`, `sleep_performance_percentage`, `sleep_consistency_percentage`, `sleep_efficiency_percentage`
 - **Cycle** fields: `id`, `start`, `end` (null while the cycle is in progress), `timezone_offset`, `score_state`, `score { strain, kilojoule, average_heart_rate, max_heart_rate }`.
 - **Body measurement** fields: `height_meter`, `weight_kilogram`, `max_heart_rate`.
+- **Refresh request** (verified 2026-12-03, developer.whoop.com/docs/developing/oauth): form fields
+  `grant_type=refresh_token, refresh_token, client_id, client_secret, scope=offline`; the response carries a new
+  `access_token`, `refresh_token`, `expires_in` (3600 in the example) and `scope`.
+- **Rate limits** (developer.whoop.com/docs/developing/rate-limiting): 100 requests/min and 10,000/day by default.
+  Headers: `X-RateLimit-Limit: "100, 100;window=60, 10000;window=86400"`, `X-RateLimit-Remaining` (for the window
+  closest to its limit) and `X-RateLimit-Reset` (seconds until that window resets).
+
+### Baseline's WHOOP connector (as implemented)
+
+- Scopes `read:recovery read:cycles read:workout read:sleep read:body_measurement offline`, 8-character `state`.
+  Refreshes go through the same locked `Auth` as Strava, so they never run concurrently.
+- Sync walks `[from, now)` in 30-day windows (oldest first); in each window it pages workouts, sleeps and
+  recoveries fully (`limit=25`, `nextToken`), then advances the single cursor `through`. Each run re-reads 2 days
+  before the cursor, so records scored after the last run (`PENDING_SCORE` → `SCORED`) are updated.
+- Workouts → `raw_activity` (`source_id` = UUID). `zone_one..five_milli` → Z1..Z5 seconds (zone zero is below
+  Z1 and not counted), `hr_detail = zones`. `kilojoule` is expended energy (same meaning as Baseline's `kj`).
+  Unscored workouts are stored without scores.
+- Main sleeps (not naps) → `recovery.sleep_s` (light + slow-wave + REM) and `sleep_perf` on the **wake-up date in
+  the sleep's own offset**. Recoveries → score, HRV (RMSSD), RHR, SpO₂, skin temp on their sleep's date; if that
+  sleep isn't in the same window, on `created_at`'s date in the most recent offset seen.
+- Body measurement `max_heart_rate` → setting `whoop.max_hr` (TRIMP defaults). Cycles (day strain) are not
+  ingested yet.
+- Fixtures are synthetic (built from the documented schema) until a real capture is scrubbed.
 
 ## Health Auto Export (iOS) — JSON export
 

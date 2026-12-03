@@ -6,5 +6,6 @@ pub mod error;
 pub mod hae;
 pub mod oauth;
 pub mod strava;
+pub mod whoop;
 
 pub use error::{ConnectorError, Result};

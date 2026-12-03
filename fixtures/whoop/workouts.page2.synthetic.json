@@ -1,0 +1,11 @@
+{
+  "records": [
+    {
+      "id": "7d1e2a90-5c4b-4f7e-8f11-0a9b8c7d6e5f", "v1_id": 1045, "user_id": 4242,
+      "created_at": "2026-11-28T09:00:00.000Z", "updated_at": "2026-11-28T09:00:00.000Z",
+      "start": "2026-11-28T08:00:00.000Z", "end": "2026-11-28T08:45:00.000Z", "timezone_offset": "+01:00",
+      "sport_name": "cycling", "score_state": "PENDING_SCORE", "sport_id": 1
+    }
+  ],
+  "next_token": null
+}

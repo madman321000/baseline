@@ -1,0 +1,90 @@
+---
+source: crates/connectors/tests/whoop_sync.rs
+expression: raws
+---
+[
+  {
+    "source": "whoop",
+    "source_id": "ecfc6a15-4661-442f-a9a4-f160dd7afae8",
+    "start_utc": "2026-12-01T07:02:00Z",
+    "end_utc": "2026-12-01T07:55:30.500Z",
+    "sport_raw": "running",
+    "sport_family": "Run",
+    "distance_m": 10050.2,
+    "moving_s": null,
+    "elapsed_s": 3210.5,
+    "avg_hr": 150.0,
+    "max_hr": 171.0,
+    "kj": 2560.3,
+    "strain": 11.42,
+    "zone_time": {
+      "seconds": [
+        300.0,
+        1200.0,
+        1500.0,
+        150.0,
+        0.0
+      ],
+      "meters": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "hr_detail": "zones",
+    "source_app": null
+  },
+  {
+    "source": "whoop",
+    "source_id": "1b0c7f43-2b3a-4c8e-9a51-8d1e5d7c2e01",
+    "start_utc": "2026-11-29T17:30:00Z",
+    "end_utc": "2026-11-29T18:30:00Z",
+    "sport_raw": "weightlifting",
+    "sport_family": "Strength",
+    "distance_m": null,
+    "moving_s": null,
+    "elapsed_s": 3600.0,
+    "avg_hr": 118.0,
+    "max_hr": 152.0,
+    "kj": 1210.0,
+    "strain": 7.9,
+    "zone_time": {
+      "seconds": [
+        1800.0,
+        900.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "meters": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "hr_detail": "zones",
+    "source_app": null
+  },
+  {
+    "source": "whoop",
+    "source_id": "7d1e2a90-5c4b-4f7e-8f11-0a9b8c7d6e5f",
+    "start_utc": "2026-11-28T08:00:00Z",
+    "end_utc": "2026-11-28T08:45:00Z",
+    "sport_raw": "cycling",
+    "sport_family": "Ride",
+    "distance_m": null,
+    "moving_s": null,
+    "elapsed_s": 2700.0,
+    "avg_hr": null,
+    "max_hr": null,
+    "kj": null,
+    "strain": null,
+    "zone_time": null,
+    "hr_detail": "none",
+    "source_app": null
+  }
+]
