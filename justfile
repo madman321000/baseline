@@ -62,6 +62,8 @@ ui-dist:
 # Regenerate TypeScript bindings from Rust types (ts-rs).
 bindings:
     cargo test -p baseline-core --features ts export_bindings --quiet
+    cargo test -p baseline-service --features ts export_bindings --quiet
+    cargo test -p baseline-app --features ts export_bindings --quiet
 
 # Regenerate the offline sqlx query cache (.sqlx/) after changing a query or migration.
 sqlx-prepare:

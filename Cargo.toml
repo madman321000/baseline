@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/core", "crates/store", "crates/connectors", "crates/server", "app"]
+members = ["crates/core", "crates/store", "crates/connectors", "crates/server", "crates/service", "app"]
 
 [workspace.package]
 version = "0.1.0"
@@ -14,6 +14,7 @@ baseline-core = { path = "crates/core" }
 baseline-store = { path = "crates/store" }
 baseline-connectors = { path = "crates/connectors" }
 baseline-server = { path = "crates/server" }
+baseline-service = { path = "crates/service" }
 
 anyhow = "1"
 thiserror = "2"
