@@ -5,8 +5,8 @@
 //! * **HAE** on `0.0.0.0:{hae_port}` (the iPhone must reach it over the LAN): `POST /hae/ingest`, which needs
 //!   the `X-Baseline-Token` header. `GET /health` is unauthenticated, for "is the Mac reachable?" checks.
 
-mod hae;
-mod oauth;
+pub mod hae;
+pub mod oauth;
 
 use std::net::SocketAddr;
 use std::sync::{Arc, RwLock};

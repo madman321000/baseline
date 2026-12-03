@@ -47,3 +47,8 @@ ath = {"shoes": [{"id": "g1", "name": "Jane's Pegasus", "nickname": "Jane's race
 assert scrub.scrub(ath) == {"shoes": [{"id": "g1", "name": "Pegasus"}], "bikes": [{"id": "b1", "name": "Canyon"}],
                             "location": []}, scrub.scrub(ath)
 print("scrub tests (gear lists/secrets): ok")
+
+err = {"code": "AUTHCODE", "error": {"code": "rate_limited", "message": "m"}}
+assert scrub.scrub(err) == {"error": {"code": "rate_limited", "message": "m"}}, scrub.scrub(err)
+assert scrub.scrub([{"code": "AUTH2"}]) == [{}]
+print("scrub tests (error codes kept): ok")

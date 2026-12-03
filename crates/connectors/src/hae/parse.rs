@@ -240,22 +240,48 @@ fn point(
     }
 }
 
-/// HAE "Summarize Data" exports one point per day stamped at local midnight. A metric's points in one
-/// payload are treated as day summaries when every point is at local 00:00:00 and no (day, app) has two;
-/// otherwise they are individual readings. (The store keeps one kind per day, so the two never add up.)
-fn mark_summaries(points: &mut [MetricPoint], local_times: &[chrono::NaiveTime]) {
-    let mut seen = std::collections::BTreeSet::new();
-    let all = !points.is_empty()
-        && local_times.iter().all(|t| *t == chrono::NaiveTime::MIN)
-        && points
-            .iter()
-            .all(|p| seen.insert((p.date_local, p.source_app.clone())));
-    for p in points.iter_mut() {
-        p.summary = all;
+/// How HAE's automation is set up (Baseline's "Summarize Data" setting mirrors HAE's toggle).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ParseOptions {
+    /// HAE "Summarize Data" is on: metrics arrive as one point per day at local midnight.
+    pub summarized: bool,
+}
+
+impl Default for ParseOptions {
+    fn default() -> ParseOptions {
+        ParseOptions { summarized: true }
     }
 }
 
+/// HAE "Summarize Data" exports one point per day stamped at local midnight. With it on, a metric's
+/// points from one app are day summaries when every one is at local 00:00:00 and no day has two;
+/// otherwise (or with it off) they are individual readings. Decided per (metric, app), since apps are
+/// independent. Never guessed with it off: a lone hourly bucket at 00:00 is a reading, not a summary.
+/// (The store keeps one kind per day, so the two never add up.)
+fn mark_summaries(
+    points: &mut [MetricPoint],
+    local_times: &[chrono::NaiveTime],
+    opts: ParseOptions,
+) {
+    use std::collections::{BTreeMap, BTreeSet};
+    let mut by_app: BTreeMap<String, (bool, BTreeSet<NaiveDate>)> = BTreeMap::new();
+    for (p, t) in points.iter().zip(local_times) {
+        let e = by_app
+            .entry(p.source_app.clone())
+            .or_insert((true, BTreeSet::new()));
+        e.0 &= *t == chrono::NaiveTime::MIN && e.1.insert(p.date_local);
+    }
+    for p in points.iter_mut() {
+        p.summary = opts.summarized && by_app.get(&p.source_app).is_some_and(|e| e.0);
+    }
+}
+
+/// [`parse_export_with`] with HAE's default setup (Summarize Data on).
 pub fn parse_export(body: &[u8]) -> Result<HaeParsed, HaeError> {
+    parse_export_with(body, ParseOptions::default())
+}
+
+pub fn parse_export_with(body: &[u8], opts: ParseOptions) -> Result<HaeParsed, HaeError> {
     let export: Export = serde_json::from_slice(body)?;
     let mut out = HaeParsed::default();
 
@@ -333,7 +359,7 @@ pub fn parse_export(body: &[u8]) -> Result<HaeParsed, HaeError> {
                 false,
             ));
         }
-        mark_summaries(&mut pts, &local_times);
+        mark_summaries(&mut pts, &local_times, opts);
         out.points.extend(pts);
     }
 
@@ -698,5 +724,26 @@ mod tests {
             "a midnight reading among readings is a reading"
         );
         assert_eq!(p.bad_points, 1, "non-array workouts is counted, not fatal");
+    }
+
+    #[test]
+    fn summary_detection_is_per_app_and_follows_the_setting() {
+        // App A sends its day summary, app B a reading: A stays a summary (finding C).
+        let body = br#"{"data":{"metrics":[{"name":"dietary_energy","units":"kcal","data":[
+            {"date":"2026-12-01 00:00:00 -0800","qty":1200,"source":"A"},
+            {"date":"2026-12-01 10:00:00 -0800","qty":300,"source":"B"}]}]}}"#;
+        let p = parse_export(body).unwrap();
+        let kinds: Vec<(&str, bool)> = p
+            .points
+            .iter()
+            .map(|x| (x.source_app.as_str(), x.summary))
+            .collect();
+        assert_eq!(kinds, vec![("A", true), ("B", false)]);
+        // With HAE's Summarize Data off, a lone 00:00 hourly bucket is a reading (finding B).
+        let body = br#"{"data":{"metrics":[{"name":"step_count","units":"count","data":[
+            {"date":"2026-12-02 00:00:00 -0800","qty":12,"source":"iPhone"}]}]}}"#;
+        let off = parse_export_with(body, ParseOptions { summarized: false }).unwrap();
+        assert!(!off.points[0].summary);
+        assert!(parse_export(body).unwrap().points[0].summary);
     }
 }

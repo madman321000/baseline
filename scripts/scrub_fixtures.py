@@ -55,6 +55,11 @@ def scrub(node, parent_key=None):
         if PROFILE_HINT_KEYS & node.keys() and isinstance(node.get("id"), int):
             node = {**node, "id": FAKE_ID}
         for k, v in node.items():
+            # `code` is an OAuth authorization code only at the top level of a captured response;
+            # nested (e.g. {"error": {"code": "rate_limited"}}) it is an error code worth keeping.
+            if k == "code" and parent_key is not None and not isinstance(v, (dict, list)):
+                out[k] = v
+                continue
             if k in DROP:
                 continue
             if k in BLANK_GPS:

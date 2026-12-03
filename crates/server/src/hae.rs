@@ -9,7 +9,7 @@ use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use baseline_connectors::hae::{parse_export, HaeParsed};
+use baseline_connectors::hae::{parse_export_with, HaeParsed, ParseOptions};
 use baseline_core::model::Source;
 use baseline_store::IngestLogEntry;
 use chrono::{DateTime, Utc};
@@ -96,12 +96,28 @@ fn settings_warning(headers: &HeaderMap) -> Option<String> {
     })
 }
 
+/// Setting key mirroring HAE's "Summarize Data" toggle: `"on"` (default) or `"off"`.
+pub const SUMMARIZE_SETTING: &str = "hae.summarize";
+
+async fn summarize_setting(state: &ServerState) -> bool {
+    match state.store.get_setting(SUMMARIZE_SETTING).await {
+        Ok(v) => v.as_deref() != Some("off"),
+        Err(e) => {
+            tracing::warn!("reading {SUMMARIZE_SETTING}: {e}");
+            true
+        }
+    }
+}
+
 async fn ingest(State(state): State<ServerState>, headers: HeaderMap, body: Bytes) -> Response {
     let bytes = body.len() as i64;
     let received_at = Utc::now();
     let warning = settings_warning(&headers);
+    let opts = ParseOptions {
+        summarized: summarize_setting(&state).await,
+    };
     // Parsing a large historical export is CPU-bound: keep it off the async workers.
-    let parsed = match tokio::task::spawn_blocking(move || parse_export(&body)).await {
+    let parsed = match tokio::task::spawn_blocking(move || parse_export_with(&body, opts)).await {
         Ok(Ok(p)) => p,
         Ok(Err(e)) => {
             log(
@@ -505,5 +521,62 @@ mod tests {
         );
         let resp = router(s).oneshot(r).await.unwrap();
         assert_eq!(resp.status(), StatusCode::PAYLOAD_TOO_LARGE);
+    }
+
+    #[tokio::test]
+    async fn summary_resent_in_another_zone_replaces_day() {
+        let (s, _rx) = state("secret").await;
+        let app = router(s.clone());
+        let send = |b: Vec<u8>| app.clone().oneshot(req(Some("secret"), b));
+        send(steps("2026-12-01 00:00:00 -0800", 9000.0))
+            .await
+            .unwrap();
+        send(steps("2026-12-01 00:00:00 +0100", 9000.0))
+            .await
+            .unwrap();
+        assert_eq!(steps_on(&s, 1).await, vec![9000.0]);
+
+        let night = |date: &str, start: &str, end: &str| {
+            format!(
+                r#"{{"data":{{"metrics":[{{"name":"sleep_analysis","units":"hr","data":[{{"date":"{date}","totalSleep":7.0,"sleepStart":"{start}","sleepEnd":"{end}","source":"Apple Watch"}}]}}]}}}}"#
+            )
+            .into_bytes()
+        };
+        send(night(
+            "2026-12-02 00:00:00 -0800",
+            "2026-12-01 23:10:00 -0800",
+            "2026-12-02 06:30:00 -0800",
+        ))
+        .await
+        .unwrap();
+        send(night(
+            "2026-12-02 00:00:00 +0100",
+            "2026-12-02 08:10:00 +0100",
+            "2026-12-02 15:30:00 +0100",
+        ))
+        .await
+        .unwrap();
+        let d = chrono::NaiveDate::from_ymd_opt(2026, 12, 2).unwrap();
+        let v = s.store.daily_metrics("sleep_s", d, d).await.unwrap();
+        assert_eq!(v.len(), 1);
+        assert!((v[0].value - 7.0 * 3600.0).abs() < 1e-6, "{}", v[0].value);
+    }
+
+    #[tokio::test]
+    async fn summarize_off_keeps_midnight_bucket_as_reading() {
+        let (s, _rx) = state("secret").await;
+        s.store.set_setting(SUMMARIZE_SETTING, "off").await.unwrap();
+        let app = router(s.clone());
+        let send = |b: Vec<u8>| app.clone().oneshot(req(Some("secret"), b));
+        send(steps("2026-12-02 08:00:00 -0800", 1000.0))
+            .await
+            .unwrap();
+        send(steps("2026-12-02 14:00:00 -0800", 500.0))
+            .await
+            .unwrap();
+        send(steps("2026-12-02 00:00:00 -0800", 12.0))
+            .await
+            .unwrap();
+        assert_eq!(steps_on(&s, 2).await, vec![1512.0]);
     }
 }

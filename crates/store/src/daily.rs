@@ -23,7 +23,9 @@ impl Store {
     /// - A sample re-sent with a different local day (the phone's time zone changed) moves: both days
     ///   are recomputed.
     /// - For one (source, metric, app, day) only one kind is kept: a batch carrying day summaries
-    ///   replaces that day's individual readings, and vice versa.
+    ///   replaces that day's individual readings, and vice versa. A day summary owns its whole day: it
+    ///   replaces every stored point of that day, so a summary re-sent with another time-zone offset
+    ///   (a different `start_utc`) replaces the old one instead of adding to it.
     /// - A day left without samples loses its `daily_metric` row.
     ///
     /// Non-finite values are skipped. Returns the number of days recomputed.
@@ -41,21 +43,24 @@ impl Store {
                 d,
             )
         };
-        // 1. Drop the other kind's samples for each (day, kind) in this batch.
+        // 1. Readings drop that day's summary; a summary drops everything stored for its day.
         let kinds: BTreeSet<(DayKey, bool)> = ps
             .iter()
             .map(|p| (key(p, p.date_local), p.summary))
             .collect();
         for ((src, metric, app, date), summary) in &kinds {
-            let (d, other) = (day(*date), !summary as i64);
+            let d = day(*date);
+            // summary IN (1) for a readings batch; IN (0, 1) for a summary.
+            let (a, b) = if *summary { (0_i64, 1_i64) } else { (1, 1) };
             sqlx::query!(
                 "DELETE FROM metric_point
-                 WHERE source = ? AND metric = ? AND source_app = ? AND date_local = ? AND summary = ?",
+                 WHERE source = ? AND metric = ? AND source_app = ? AND date_local = ? AND summary IN (?, ?)",
                 src,
                 metric,
                 app,
                 d,
-                other
+                a,
+                b
             )
             .execute(&mut *tx)
             .await?;

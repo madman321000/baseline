@@ -3,4 +3,4 @@
 pub mod model;
 pub mod parse;
 
-pub use parse::{parse_export, HaeParsed, ParsedWorkout};
+pub use parse::{parse_export, parse_export_with, HaeParsed, ParseOptions, ParsedWorkout};
