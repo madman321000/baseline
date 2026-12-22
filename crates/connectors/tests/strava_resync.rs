@@ -40,6 +40,8 @@ struct List {
 }
 
 impl Respond for List {
+    // `fetch_update` is deprecated for `try_update`, which needs Rust 1.95; MSRV is 1.92.
+    #[allow(deprecated)]
     fn respond(&self, req: &Request) -> ResponseTemplate {
         self.calls.fetch_add(1, Ordering::SeqCst);
         if self
@@ -79,6 +81,8 @@ impl Respond for List {
 struct Counter(Arc<AtomicUsize>, ResponseTemplate, Arc<AtomicUsize>);
 impl Respond for Counter {
     // counts calls; returns 429 while self.2 > 0 (decrementing), else self.1
+    // `fetch_update` is deprecated for `try_update`, which needs Rust 1.95; MSRV is 1.92.
+    #[allow(deprecated)]
     fn respond(&self, _: &Request) -> ResponseTemplate {
         self.0.fetch_add(1, Ordering::SeqCst);
         if self
