@@ -242,11 +242,107 @@ pub fn sync_now(st: State<'_, AppState>) -> Res<()> {
         .map_err(|_| "a sync is already queued".to_string())
 }
 
-/// This Mac's LAN address (the interface used for outbound traffic). A UDP `connect` sends nothing.
-fn lan_ip() -> Option<String> {
+/// Source address of the default route. A UDP `connect` sends nothing. With a VPN this is the
+/// tunnel address, so it is only a fallback.
+fn default_route_ip() -> Option<String> {
     let s = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
     s.connect("192.0.2.1:9").ok()?; // TEST-NET-1: never routed, nothing is sent
     Some(s.local_addr().ok()?.ip().to_string())
+}
+
+/// `(interface, IPv4)` pairs from `ifconfig -a` output.
+fn parse_ifconfig(out: &str) -> Vec<(String, std::net::Ipv4Addr)> {
+    let mut iface = "";
+    let mut pairs = Vec::new();
+    for line in out.lines() {
+        if !line.starts_with([' ', '\t']) {
+            iface = line.split(':').next().unwrap_or("");
+        } else if let Some(rest) = line.trim_start().strip_prefix("inet ") {
+            let addr = rest.split_whitespace().next().and_then(|a| a.parse().ok());
+            if let Some(a) = addr {
+                pairs.push((iface.to_string(), a));
+            }
+        }
+    }
+    pairs
+}
+
+/// Best address for a phone on the LAN: a private IPv4 on a non-tunnel interface, `en0` first.
+fn pick_lan_ip(ifaces: &[(String, std::net::Ipv4Addr)]) -> Option<std::net::Ipv4Addr> {
+    let usable = |(name, ip): &&(String, std::net::Ipv4Addr)| {
+        let o = ip.octets();
+        let cgnat = o[0] == 100 && (64..128).contains(&o[1]);
+        let tunnel = ["utun", "ipsec", "ppp", "lo"]
+            .iter()
+            .any(|p| name.starts_with(p));
+        ip.is_private() && !cgnat && !tunnel
+    };
+    let mut ok: Vec<_> = ifaces.iter().filter(usable).collect();
+    ok.sort_by_key(|(name, _)| name != "en0"); // stable: keeps list order otherwise
+    ok.first().map(|(_, ip)| *ip)
+}
+
+/// This Mac's LAN address, falling back to the default-route address.
+fn lan_ip() -> Option<String> {
+    let out = std::process::Command::new("/sbin/ifconfig")
+        .arg("-a")
+        .output()
+        .ok();
+    let text = out.map(|o| String::from_utf8_lossy(&o.stdout).into_owned());
+    let picked = text.and_then(|t| pick_lan_ip(&parse_ifconfig(&t)));
+    picked.map(|ip| ip.to_string()).or_else(default_route_ip)
+}
+
+#[cfg(test)]
+mod lan_ip_tests {
+    use super::*;
+
+    fn p(n: &str, a: &str) -> (String, std::net::Ipv4Addr) {
+        (
+            n.to_string(),
+            a.parse().unwrap_or(std::net::Ipv4Addr::UNSPECIFIED),
+        )
+    }
+
+    #[test]
+    fn vpn_active_picks_en0() {
+        let l = [
+            p("lo0", "127.0.0.1"),
+            p("utun3", "100.64.1.2"),
+            p("en0", "192.168.1.20"),
+        ];
+        assert_eq!(pick_lan_ip(&l), "192.168.1.20".parse().ok());
+    }
+
+    #[test]
+    fn only_tunnel_gives_none() {
+        let l = [
+            p("lo0", "127.0.0.1"),
+            p("utun3", "100.64.1.2"),
+            p("utun4", "10.8.0.2"),
+        ];
+        assert_eq!(pick_lan_ip(&l), None);
+    }
+
+    #[test]
+    fn prefers_en0() {
+        let l = [p("en5", "10.0.0.7"), p("en0", "172.16.4.9")];
+        assert_eq!(pick_lan_ip(&l), "172.16.4.9".parse().ok());
+    }
+
+    #[test]
+    fn no_interfaces_gives_none() {
+        assert_eq!(pick_lan_ip(&[]), None);
+    }
+
+    #[test]
+    fn parses_ifconfig() {
+        let t = "lo0: flags=8049<UP>\n\tinet 127.0.0.1 netmask 0xff000000\n\tinet6 ::1 prefixlen 128\nen0: flags=8863<UP>\n\tinet 192.168.1.20 netmask 0xffffff00 broadcast 192.168.1.255\n";
+        assert_eq!(
+            parse_ifconfig(t),
+            vec![p("lo0", "127.0.0.1"), p("en0", "192.168.1.20")]
+        );
+    }
 }
 
 #[tauri::command]
