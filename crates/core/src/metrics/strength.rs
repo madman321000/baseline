@@ -82,6 +82,13 @@ pub fn best_per_workout(sets: &[StrengthSet], bodyweight_kg: Option<f64>) -> Vec
         .collect()
 }
 
+pub fn total_volume_kg(sets: &[StrengthSet], bodyweight_kg: Option<f64>) -> f64 {
+    sets.iter()
+        .filter(|s| s.kind != SetKind::Warmup)
+        .filter_map(|s| effective_load_kg(s, bodyweight_kg).map(|load| load * f64::from(s.reps)))
+        .sum()
+}
+
 pub fn series(bests: &[WorkoutBest], exercise: &str) -> Vec<(DateTime<Utc>, f64)> {
     let mut points: Vec<_> = bests
         .iter()
@@ -265,6 +272,27 @@ mod tests {
             Some(10.0)
         );
         assert_eq!(effective_load_kg(&set("Pull-up", -10.0, 5, 0), None), None);
+    }
+
+    #[test]
+    fn volume_uses_effective_load_and_skips_warmups() {
+        let mut warmup = set("Squat", 40.0, 10, 0);
+        warmup.kind = SetKind::Warmup;
+        let mut dropset = set("Squat", 50.0, 10, 0);
+        dropset.kind = SetKind::Dropset;
+        let sets = [
+            set("Squat", 100.0, 5, 0),
+            warmup,
+            dropset,
+            set("Assisted Dips (assisted)", -20.0, 5, 0),
+            set("Farmer Walk", 40.0, 10, 0),
+        ];
+        assert_eq!(
+            total_volume_kg(&sets, Some(80.0)),
+            500.0 + 500.0 + 300.0 + 400.0
+        );
+        assert_eq!(total_volume_kg(&sets, None), 500.0 + 500.0 + 400.0);
+        assert_eq!(total_volume_kg(&[], None), 0.0);
     }
 
     #[test]

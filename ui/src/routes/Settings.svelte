@@ -1,6 +1,7 @@
 <script lang="ts">
   import { appInfo, errText, getSettings, saveSettings } from "../lib/api";
   import type { AppInfo } from "../lib/bindings/AppInfo";
+  import type { LiftMerge } from "../lib/bindings/LiftMerge";
   import type { Settings } from "../lib/bindings/Settings";
   import { convertWeightInput, parseWeightGoal, weightValue } from "../lib/format";
   import {
@@ -39,6 +40,24 @@
   let weightGoalInput = $state("");
   let goalUnits = $state<Settings["units"]>("metric");
 
+  let mergesInput = $state("");
+  let mainInput = $state("");
+  let trackedInput = $state("");
+
+  const lines = (text: string) =>
+    text
+      .split("\n")
+      .map((l) => l.trim())
+      .filter((l) => l !== "");
+
+  function parseMerges(text: string): LiftMerge[] {
+    return lines(text).map((line) => {
+      const [from, to, ...rest] = line.split("=>").map((p) => p.trim());
+      if (!from || !to || rest.length) throw `Merge "${line}" must look like: Exercise => Lift.`;
+      return { from, to };
+    });
+  }
+
   const zones: string[] = (Intl as any).supportedValuesOf?.("timeZone") ?? [];
 
   Promise.all([getSettings(), appInfo()])
@@ -48,6 +67,9 @@
       hrMax = x.hr_max == null ? "" : String(x.hr_max);
       hrRest = x.hr_rest == null ? "" : String(x.hr_rest);
       goalUnits = x.units;
+      mergesInput = x.lift_merges.map((m) => `${m.from} => ${m.to}`).join("\n");
+      mainInput = x.main_lifts.join("\n");
+      trackedInput = x.tracked_lifts.join("\n");
       weightGoalInput =
         x.weight_goal_kg == null ? "" : weightValue(x.weight_goal_kg, x.units).toFixed(1);
     })
@@ -81,8 +103,12 @@
       if (typeof bad === "string") throw bad;
       const goalKg = parseWeightGoal(weightGoalInput, goalUnits);
       if (!Number.isFinite(s.protein_g_per_kg)) throw "Protein target must be a number.";
+      const lift_merges = parseMerges(mergesInput);
       const next = await saveSettings({
         ...s,
+        lift_merges,
+        main_lifts: lines(mainInput),
+        tracked_lifts: lines(trackedInput),
         hr_max: max as number | null,
         hr_rest: rest as number | null,
         weight_goal_kg: goalKg,
@@ -174,6 +200,28 @@
           <label class="field">
             Protein target (g per kg)
             <input type="number" step="0.1" min="0" bind:value={s.protein_g_per_kg} />
+          </label>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Lifts</h2>
+        <p class="small muted">
+          One lift per line. Names are matched ignoring case. Exercises that are not tracked still
+          count toward volume.
+        </p>
+        <div class="grid fields">
+          <label class="field">
+            Main lifts (relative strength)
+            <textarea rows="4" bind:value={mainInput} spellcheck="false"></textarea>
+          </label>
+          <label class="field">
+            Tracked lifts (1RM, besides the main lifts)
+            <textarea rows="8" bind:value={trackedInput} spellcheck="false"></textarea>
+          </label>
+          <label class="field">
+            Extra exercise merges (Exercise =&gt; Lift)
+            <textarea rows="4" bind:value={mergesInput} spellcheck="false"></textarea>
           </label>
         </div>
       </div>

@@ -244,6 +244,9 @@ const settings: Settings = {
   oauth_port: 8766,
   strava_client_id: "12345",
   whoop_client_id: "",
+  lift_merges: [],
+  main_lifts: ["Bench Press", "Hack squat", "Deadlift"],
+  tracked_lifts: ["Lat pulldown", "Squat"],
 };
 
 const status = (ok: boolean) => ({

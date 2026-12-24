@@ -1,5 +1,6 @@
 //! User settings, stored as one JSON document under the `app.settings` key. Nothing secret lives here.
 
+use baseline_core::lifts::{default_main_lifts, default_tracked_lifts, LiftCatalog, LiftMerge};
 use baseline_core::metrics::trimp::DEFAULT_HR_MAX;
 use baseline_core::model::TrimpSex;
 use baseline_store::Store;
@@ -44,6 +45,12 @@ pub struct Settings {
     /// OAuth client IDs of the user's own API applications (not secret; secrets are in the Keychain).
     pub strava_client_id: String,
     pub whoop_client_id: String,
+    /// Extra exercise-name merges on top of the built-in ones (`from` is matched case-insensitively).
+    pub lift_merges: Vec<LiftMerge>,
+    /// Lifts used for relative strength.
+    pub main_lifts: Vec<String>,
+    /// Lifts with a 1RM series, in addition to the main lifts.
+    pub tracked_lifts: Vec<String>,
 }
 
 impl Default for Settings {
@@ -64,6 +71,9 @@ impl Default for Settings {
             oauth_port: 8766,
             strava_client_id: String::new(),
             whoop_client_id: String::new(),
+            lift_merges: Vec::new(),
+            main_lifts: default_main_lifts(),
+            tracked_lifts: default_tracked_lifts(),
         }
     }
 }
@@ -71,6 +81,10 @@ impl Default for Settings {
 impl Settings {
     pub fn tz(&self) -> Tz {
         self.timezone.parse().unwrap_or(Tz::UTC)
+    }
+
+    pub fn lift_catalog(&self) -> LiftCatalog {
+        LiftCatalog::new(&self.lift_merges, &self.main_lifts, &self.tracked_lifts)
     }
 
     /// Reject values that would break sync or metrics. Trims client IDs.
@@ -109,10 +123,44 @@ impl Settings {
         if self.hae_port < 1024 || self.oauth_port < 1024 || self.hae_port == self.oauth_port {
             return bad("ports must be ≥ 1024 and different");
         }
+        self.lift_merges = self
+            .lift_merges
+            .into_iter()
+            .map(|m| LiftMerge {
+                from: m.from.trim().into(),
+                to: m.to.trim().into(),
+            })
+            .collect();
+        if self
+            .lift_merges
+            .iter()
+            .any(|m| m.from.is_empty() || m.to.is_empty())
+        {
+            return bad("lift merges need both an exercise name and a lift");
+        }
+        let mut merge_sources = std::collections::HashSet::new();
+        if !self
+            .lift_merges
+            .iter()
+            .all(|m| merge_sources.insert(m.from.to_lowercase()))
+        {
+            return bad("each exercise name can be merged only once");
+        }
+        self.main_lifts = clean_names(self.main_lifts);
+        self.tracked_lifts = clean_names(self.tracked_lifts);
         self.strava_client_id = self.strava_client_id.trim().into();
         self.whoop_client_id = self.whoop_client_id.trim().into();
         Ok(self)
     }
+}
+
+fn clean_names(names: Vec<String>) -> Vec<String> {
+    let mut seen = std::collections::HashSet::new();
+    names
+        .into_iter()
+        .map(|n| n.trim().to_string())
+        .filter(|n| !n.is_empty() && seen.insert(n.to_lowercase()))
+        .collect()
 }
 
 pub async fn load(store: &Store) -> Result<Settings> {
@@ -200,6 +248,59 @@ mod tests {
         ] {
             assert!(bad.validate().is_err());
         }
+    }
+
+    #[test]
+    fn lift_overrides_are_cleaned_and_validated() {
+        let s = Settings {
+            lift_merges: vec![LiftMerge {
+                from: " Rows ".into(),
+                to: " Cable Row ".into(),
+            }],
+            main_lifts: vec![" Squat ".into(), "squat".into(), "".into()],
+            tracked_lifts: vec!["Cable Row".into()],
+            ..Settings::default()
+        }
+        .validate()
+        .unwrap();
+        assert_eq!(s.lift_merges[0].from, "Rows");
+        assert_eq!(s.lift_merges[0].to, "Cable Row");
+        assert_eq!(s.main_lifts, ["Squat"]);
+        let catalog = s.lift_catalog();
+        assert_eq!(catalog.canonical("rows"), "Cable Row");
+        assert!(catalog.is_main("squat"));
+
+        let blank = Settings {
+            lift_merges: vec![LiftMerge {
+                from: "  ".into(),
+                to: "Squat".into(),
+            }],
+            ..Settings::default()
+        };
+        assert!(blank.validate().is_err());
+
+        let duplicate = Settings {
+            lift_merges: vec![
+                LiftMerge {
+                    from: "Rows".into(),
+                    to: "Cable Row".into(),
+                },
+                LiftMerge {
+                    from: " rows".into(),
+                    to: "Barbell Row".into(),
+                },
+            ],
+            ..Settings::default()
+        };
+        assert!(duplicate.validate().is_err());
+    }
+
+    #[test]
+    fn default_settings_use_default_lift_lists() {
+        let s = Settings::default();
+        assert!(s.lift_merges.is_empty());
+        assert_eq!(s.main_lifts, default_main_lifts());
+        assert_eq!(s.lift_catalog(), LiftCatalog::default());
     }
 
     #[tokio::test]

@@ -5,6 +5,7 @@
 
 pub mod aggregate;
 pub mod dedup;
+pub mod lifts;
 pub mod metrics;
 pub mod model;
 pub mod sport;
