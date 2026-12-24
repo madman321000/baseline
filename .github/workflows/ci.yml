@@ -12,8 +12,10 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # A small essential gate on Linux. The macOS/Tauri build and the full `just check`
+  # run locally, and the agent harness runs `just check` before it opens any PR.
   check:
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -22,14 +24,5 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - uses: taiki-e/install-action@v2
         with:
-          tool: just,cargo-nextest
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: ui/package-lock.json
-      - run: npm ci
-        working-directory: ui
-      - run: npm run build
-        working-directory: ui
-      - run: just check
+          tool: just
+      - run: just ci
