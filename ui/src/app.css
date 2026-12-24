@@ -3,11 +3,27 @@
   --panel: #12151d;
   --panel-2: #181c26;
   --border: #232838;
+  --border-hover: #39405a;
   --text: #e6e8ef;
   --muted: #8b91a5;
   --accent: #5eead4;
+  --on-accent: #06201c;
+  --danger: #f08a8a;
   color-scheme: dark;
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", system-ui, sans-serif;
+}
+:root[data-appearance="light"] {
+  --bg: #f5f6fa;
+  --panel: #ffffff;
+  --panel-2: #eef0f6;
+  --border: #d9dce8;
+  --border-hover: #aab0c6;
+  --text: #1a1d29;
+  --muted: #5d6479;
+  --accent: #0f766e;
+  --on-accent: #ffffff;
+  --danger: #c2373a;
+  color-scheme: light;
 }
 html,
 body {
@@ -156,7 +172,7 @@ code,
   cursor: pointer;
 }
 .btn:hover:not(:disabled) {
-  border-color: #39405a;
+  border-color: var(--border-hover);
 }
 .btn:disabled {
   opacity: 0.5;
@@ -165,11 +181,11 @@ code,
 .btn.primary {
   background: var(--accent);
   border-color: var(--accent);
-  color: #06201c;
+  color: var(--on-accent);
   font-weight: 600;
 }
 .btn.danger {
-  color: #f08a8a;
+  color: var(--danger);
 }
 input,
 select {
@@ -194,7 +210,7 @@ label.field {
   color: var(--muted);
 }
 .error {
-  color: #f08a8a;
+  color: var(--danger);
   font-size: 13px;
 }
 .seg {
