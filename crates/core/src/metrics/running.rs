@@ -39,7 +39,7 @@ pub struct WeeklyRunning {
 }
 
 fn pace(seconds: f64, metres: f64) -> Option<f64> {
-    (metres > 0.0 && seconds > 0.0).then(|| seconds / metres * 1000.0)
+    (metres > 0.0 && seconds > 0.0).then_some(seconds / metres * 1000.0)
 }
 
 /// Shortest time to cover `target_m` within a run, from cumulative `time_s` and `distance_m` streams.
