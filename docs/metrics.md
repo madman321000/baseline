@@ -140,6 +140,28 @@ eta            = today + remaining / weekly_rate × 7 days
 
 There is no `eta` when the trend moves away from the goal, when `|weekly_rate|` is below `MIN_WEEKLY_RATE_KG` (0.02 kg/week), or when the estimate is more than `MAX_ETA_DAYS` (5 years) away. If the trend already equals the goal, `eta` is today.
 
+## Strength — `metrics/strength.rs`
+
+Input: sets with exercise, load (kg, negative for assistance), reps, set type, workout start, and an
+optional bodyweight (kg).
+
+```
+e1RM           = load × (1 + reps / 30)     (Epley; reps = 1 gives the load itself)
+effective load = load                        (load >= 0)
+               = bodyweight + load           (load < 0, assisted)
+```
+
+A set counts only when it is a **normal** set (warmups and dropsets never count), has **1–10 reps**, and its effective
+load is finite and > 0. Assisted sets are skipped when bodyweight is unknown or not positive.
+
+- **Best per workout**: the highest set e1RM per exercise and workout start.
+- **Series**: an exercise's workout bests ordered by time.
+- **All-time PR**: the maximum of the series. **Rolling PR**: the maximum within `(now − N days, now]`.
+- **Percent change** (`SHORT_WINDOW_DAYS` = 28, `LONG_WINDOW_DAYS` = 84):
+  `(best in (now − N, now] − best in (now − 2N, now − N]) / best in the earlier window × 100`.
+  `None` when either window has no counted set.
+- **Relative strength** = e1RM / bodyweight; `None` when bodyweight is unknown or not positive.
+
 ## Weekly running — `metrics/running.rs`
 
 ISO weeks, starting Monday. **Runs only** (`SportFamily::Run`: Run, TrailRun, VirtualRun, treadmill…).

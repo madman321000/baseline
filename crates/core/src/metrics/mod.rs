@@ -6,6 +6,7 @@ pub mod load;
 pub mod readiness;
 pub mod running;
 pub mod stats;
+pub mod strength;
 pub mod trimp;
 pub mod weekly_zones;
 pub mod weight_goal;
