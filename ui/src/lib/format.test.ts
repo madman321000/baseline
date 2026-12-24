@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clock, day, distance, duration, pace, signed, weight } from "./format";
+import { clock, day, distance, duration, pace, shiftDay, signed, stepDay, weight } from "./format";
 
 describe("format", () => {
   it("formats distance and pace in both unit systems", () => {
@@ -24,5 +24,19 @@ describe("format", () => {
     expect(signed(-0.34, 1, "kg")).toBe("−0.3 kg");
     expect(signed(0)).toBe("±0");
     expect(day("2026-12-03")).toBe("Thu 3 Dec");
+  });
+
+  it("shifts calendar days across month and year boundaries", () => {
+    expect(shiftDay("2026-12-03", -1)).toBe("2026-12-02");
+    expect(shiftDay("2026-01-01", -1)).toBe("2025-12-31");
+    expect(shiftDay("2026-02-28", 1)).toBe("2026-03-01");
+  });
+
+  it("steps back from today and returns to following today", () => {
+    expect(stepDay("2026-12-22", -1, "2026-12-22")).toBe("2026-12-21");
+    expect(stepDay("2026-12-21", 1, "2026-12-22")).toBeNull();
+    expect(stepDay("2026-12-23", -1, "2026-12-23")).toBe("2026-12-22");
+    expect(stepDay("2026-12-20", -1, "2026-12-23")).toBe("2026-12-19");
+    expect(stepDay("2026-12-20", -1, "")).toBe("2026-12-19");
   });
 });

@@ -13,15 +13,24 @@
 
   let data = $state<Today | null>(null);
   let error = $state("");
+  let date = $state<string | null>(null);
+  let today = $state("");
+
+  function step(by: number) {
+    if (!data) return;
+    date = f.stepDay(date ?? data.date, by, today);
+  }
 
   // Only the latest request may update the screen (a slow, older range must not win).
   let seq = 0;
   $effect(() => {
     void tick;
     const my = ++seq;
-    todayView()
+    const requested = date;
+    todayView(requested ?? undefined)
       .then((d) => {
         if (my !== seq) return;
+        if (requested === null) today = d.date;
         data = d;
         error = "";
       })
@@ -55,8 +64,15 @@
 <section class="page">
   <div class="page-head">
     <div>
-      <h1>Today</h1>
+      <h1>Day</h1>
       {#if data}<p class="muted small">{f.day(data.date)}</p>{/if}
+    </div>
+    <div class="day-nav">
+      <button aria-label="Previous day" disabled={!data} onclick={() => step(-1)}>←</button>
+      <button disabled={date === null} onclick={() => (date = null)}>Today</button>
+      <button aria-label="Next day" disabled={!data || date === null} onclick={() => step(1)}>
+        →
+      </button>
     </div>
   </div>
 
@@ -167,7 +183,7 @@
     <h3>Activities</h3>
     <div class="card">
       {#if data.activities.length === 0}
-        <p class="muted">No activities today.</p>
+        <p class="muted">No activities on this day.</p>
       {:else}
         {#each data.activities as a (a.id)}
           <ActivityRow activity={a} {units} />
@@ -178,6 +194,10 @@
 </section>
 
 <style>
+  .day-nav {
+    display: flex;
+    gap: 6px;
+  }
   .arrow {
     font-size: 16px;
     color: var(--muted);
