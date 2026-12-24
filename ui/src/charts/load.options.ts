@@ -4,24 +4,33 @@ import type { DayValue } from "../lib/bindings/DayValue";
 import type { LoadPoint } from "../lib/bindings/LoadPoint";
 import type { WeekCell } from "../lib/bindings/WeekCell";
 import { shortDay } from "../lib/format";
-import { base, ink, sequential, series, tooltipBase, xAxisBase, yAxisBase } from "./theme";
+import {
+  activePalette,
+  axis3d,
+  base,
+  tooltipBase,
+  xAxisBase,
+  yAxisBase,
+  type Palette,
+} from "./theme";
 
 export const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 const r1 = (v: number) => Math.round(v * 10) / 10;
 
 /** Daily load (bars) with fitness (CTL) and fatigue (ATL): one axis, all in TRIMP units. */
-export function loadOption(points: LoadPoint[]): EChartsOption {
+export function loadOption(points: LoadPoint[], p: Palette = activePalette()): EChartsOption {
+  const { ink, series } = p;
   return {
-    ...base(),
-    xAxis: { ...xAxisBase, type: "category", data: points.map((p) => shortDay(p.date)) },
-    yAxis: { ...yAxisBase, type: "value", name: "TRIMP" },
+    ...base(p),
+    xAxis: { ...xAxisBase(p), type: "category", data: points.map((p) => shortDay(p.date)) },
+    yAxis: { ...yAxisBase(p), type: "value", name: "TRIMP" },
     series: [
       {
         name: "Daily load",
         type: "bar",
         data: points.map((p) => r1(p.load)),
-        itemStyle: { color: "#2a3146", borderRadius: [3, 3, 0, 0] },
+        itemStyle: { color: p.neutral, borderRadius: [3, 3, 0, 0] },
         barMaxWidth: 8,
       },
       {
@@ -48,12 +57,13 @@ export function loadOption(points: LoadPoint[]): EChartsOption {
 }
 
 /** Form (TSB): positive = fresh (blue), negative = fatigued (red). Diverging around zero. */
-export function formOption(points: LoadPoint[]): EChartsOption {
+export function formOption(points: LoadPoint[], p: Palette = activePalette()): EChartsOption {
+  const { series, negative } = p;
   return {
-    ...base(),
+    ...base(p),
     legend: { show: false },
-    xAxis: { ...xAxisBase, type: "category", data: points.map((p) => shortDay(p.date)) },
-    yAxis: { ...yAxisBase, type: "value", name: "Form (TSB)" },
+    xAxis: { ...xAxisBase(p), type: "category", data: points.map((p) => shortDay(p.date)) },
+    yAxis: { ...yAxisBase(p), type: "value", name: "Form (TSB)" },
     series: [
       {
         name: "Form (TSB)",
@@ -62,7 +72,7 @@ export function formOption(points: LoadPoint[]): EChartsOption {
         data: points.map((p) => ({
           value: r1(p.tsb),
           itemStyle: {
-            color: p.tsb >= 0 ? series[0] : "#eb6263",
+            color: p.tsb >= 0 ? series[0] : negative,
             borderRadius: p.tsb >= 0 ? [3, 3, 0, 0] : [0, 0, 3, 3],
           },
         })),
@@ -72,17 +82,22 @@ export function formOption(points: LoadPoint[]): EChartsOption {
 }
 
 /** WHOOP strain per activity, beside TRIMP (never mixed into load). */
-export function strainOption(strain: DayValue[], dates: string[]): EChartsOption {
+export function strainOption(
+  strain: DayValue[],
+  dates: string[],
+  p: Palette = activePalette(),
+): EChartsOption {
+  const { ink, series } = p;
   return {
-    ...base(),
+    ...base(p),
     legend: { show: false },
     tooltip: {
-      ...tooltipBase,
+      ...tooltipBase(p),
       trigger: "item",
       formatter: (p: any) => `${p.name}<br/>Strain ${p.value}`,
     },
-    xAxis: { ...xAxisBase, type: "category", data: dates.map(shortDay) },
-    yAxis: { ...yAxisBase, type: "value", name: "WHOOP strain", min: 0, max: 21 },
+    xAxis: { ...xAxisBase(p), type: "category", data: dates.map(shortDay) },
+    yAxis: { ...yAxisBase(p), type: "value", name: "WHOOP strain", min: 0, max: 21 },
     series: [
       {
         name: "Strain",
@@ -99,20 +114,21 @@ export function strainOption(strain: DayValue[], dates: string[]): EChartsOption
 export const maxLoad = (weeks: WeekCell[]): number => Math.max(1, ...weeks.map((w) => w.load));
 
 /** 2D equivalent of the 3D hero: weeks × weekday heatmap of daily load. */
-export function weekHeatOption(weeks: WeekCell[]): EChartsOption {
+export function weekHeatOption(weeks: WeekCell[], p: Palette = activePalette()): EChartsOption {
+  const { ink, sequential } = p;
   const starts = [...new Set(weeks.map((w) => w.week_start))].sort();
   return {
-    ...base(),
+    ...base(p),
     legend: { show: false },
     tooltip: {
-      ...tooltipBase,
+      ...tooltipBase(p),
       trigger: "item",
       formatter: (p: any) =>
         `Week of ${shortDay(starts[p.value[1]] ?? "")}, ${WEEKDAYS[p.value[0]]}<br/>Load ${p.value[2]}`,
     },
     grid: { left: 64, right: 16, top: 8, bottom: 56 },
-    xAxis: { ...xAxisBase, type: "category", data: WEEKDAYS },
-    yAxis: { ...yAxisBase, type: "category", data: starts.map(shortDay), inverse: true },
+    xAxis: { ...xAxisBase(p), type: "category", data: WEEKDAYS },
+    yAxis: { ...yAxisBase(p), type: "category", data: starts.map(shortDay), inverse: true },
     visualMap: {
       min: 0,
       max: maxLoad(weeks),
@@ -135,26 +151,21 @@ export function weekHeatOption(weeks: WeekCell[]): EChartsOption {
 }
 
 /** 3D hero: weeks × weekday × load bars, slowly auto-rotating, draggable. */
-export function weekBars3dOption(weeks: WeekCell[]): EChartsOption {
+export function weekBars3dOption(weeks: WeekCell[], p: Palette = activePalette()): EChartsOption {
   const starts = [...new Set(weeks.map((w) => w.week_start))].sort();
-  const axis3d = {
-    axisLine: { lineStyle: { color: ink.axis } },
-    axisLabel: { textStyle: { color: ink.secondary, fontSize: 10 } },
-    splitLine: { lineStyle: { color: ink.grid } },
-    nameTextStyle: { color: ink.secondary },
-  };
+  const axis = axis3d(p);
   return {
     backgroundColor: "transparent",
-    tooltip: { ...tooltipBase },
+    tooltip: { ...tooltipBase(p) },
     visualMap: {
       show: false,
       min: 0,
       max: maxLoad(weeks),
-      inRange: { color: sequential.slice(1) },
+      inRange: { color: p.sequential.slice(1) },
     },
-    xAxis3D: { ...axis3d, type: "category", name: "", data: WEEKDAYS },
-    yAxis3D: { ...axis3d, type: "category", name: "", data: starts.map(shortDay) },
-    zAxis3D: { ...axis3d, type: "value", name: "Load" },
+    xAxis3D: { ...axis, type: "category", name: "", data: WEEKDAYS },
+    yAxis3D: { ...axis, type: "category", name: "", data: starts.map(shortDay) },
+    zAxis3D: { ...axis, type: "value", name: "Load" },
     grid3D: {
       boxWidth: 90,
       boxDepth: Math.min(160, 12 * starts.length),

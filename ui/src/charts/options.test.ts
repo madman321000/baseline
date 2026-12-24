@@ -1,11 +1,97 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { COLOR_SCHEMES, SCHEME_KEY, loadScheme, saveScheme } from "../lib/appearance";
 import type { LoadPoint } from "../lib/bindings/LoadPoint";
 import type { WeekCell } from "../lib/bindings/WeekCell";
 import type { WeeklyZones } from "../lib/bindings/WeeklyZones";
 import { formOption, loadOption, maxLoad, weekBars3dOption, weekHeatOption } from "./load.options";
 import { paceHrOption, weeklyDistanceOption, zonesStackedOption } from "./running.options";
 import { energyOption, weightOption } from "./recovery.options";
-import { series, zones } from "./theme";
+import { activePalette, palette } from "./theme";
+
+const storage = new Map<string, string>();
+beforeEach(() => {
+  storage.clear();
+  vi.stubGlobal("localStorage", {
+    getItem: (key: string) => storage.get(key) ?? null,
+    setItem: (key: string, value: string) => void storage.set(key, value),
+  });
+  vi.stubGlobal("window", { matchMedia: () => ({ matches: true }) });
+});
+
+const { series, zones } = palette("dark", "classic");
+
+const MODES = ["light", "dark"] as const;
+const hex = /^#[0-9a-f]{6}$/;
+
+function colorsOf(p: ReturnType<typeof palette>): string[] {
+  return [
+    ...Object.values(p.ink),
+    p.tooltip.background,
+    p.tooltip.border,
+    p.neutral,
+    p.negative,
+    ...p.series,
+    ...p.zones,
+    ...p.sequential,
+  ];
+}
+
+describe("palettes", () => {
+  it("defines every color for each mode and scheme", () => {
+    for (const mode of MODES)
+      for (const scheme of COLOR_SCHEMES)
+        for (const color of colorsOf(palette(mode, scheme))) expect(color).toMatch(hex);
+  });
+
+  it("differs between dark and light in every scheme", () => {
+    for (const scheme of COLOR_SCHEMES) {
+      const dark = palette("dark", scheme);
+      const light = palette("light", scheme);
+      expect(light.ink).not.toEqual(dark.ink);
+      expect(light.sequential).not.toEqual(dark.sequential);
+      expect(light.sequential[0]).not.toBe(dark.sequential[0]);
+    }
+  });
+
+  it("differs between schemes", () => {
+    const [a, b, c] = COLOR_SCHEMES.map((s) => palette("dark", s).sequential);
+    expect(new Set([a?.join(), b?.join(), c?.join()]).size).toBe(3);
+  });
+
+  it("makes the lowest sequential step recede into each surface", () => {
+    const lightness = (c: string) =>
+      parseInt(c.slice(1, 3), 16) + parseInt(c.slice(3, 5), 16) + parseInt(c.slice(5, 7), 16);
+    for (const scheme of COLOR_SCHEMES) {
+      const dark = palette("dark", scheme);
+      const light = palette("light", scheme);
+      expect(lightness(dark.sequential[0])).toBeLessThan(lightness(dark.sequential[1]));
+      expect(lightness(light.sequential[0])).toBeGreaterThan(lightness(light.sequential[1]));
+    }
+  });
+
+  it("builds chart options from the given mode and scheme", () => {
+    const o = (m: "light" | "dark") =>
+      loadOption([pt("2026-12-01", 1, 0)], palette(m, "ember")) as any;
+    expect(o("light").series[1].lineStyle.color).toBe(palette("light", "ember").series[0]);
+    expect(o("light").series[1].lineStyle.color).not.toBe(o("dark").series[1].lineStyle.color);
+    const stacked = zonesStackedOption([], palette("light", "ocean")) as any;
+    expect(stacked.series.map((s: any) => s.itemStyle.color)).toEqual([
+      ...palette("light", "ocean").zones,
+    ]);
+    expect(weekHeatOption([], palette("light", "ocean")) as any).toMatchObject({
+      visualMap: { inRange: { color: palette("light", "ocean").sequential } },
+    });
+  });
+
+  it("stores the scheme and uses it for the active palette", () => {
+    expect(loadScheme()).toBe("classic");
+    saveScheme("ember");
+    expect(storage.get(SCHEME_KEY)).toBe("ember");
+    expect(activePalette()).toEqual(palette("dark", "ember"));
+    storage.set(SCHEME_KEY, "nope");
+    expect(loadScheme()).toBe("classic");
+  });
+});
 
 const pt = (date: string, load: number, tsb: number): LoadPoint => ({
   date,
