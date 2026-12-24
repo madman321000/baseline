@@ -2,6 +2,7 @@
 
 use std::time::Duration as StdDuration;
 
+use baseline_core::metrics::weight_goal::WeightGoal;
 use baseline_service::dashboard::{
     self, ActivityItem, FuelPoint, RawSummary, RecoveryDay, Running, Today, TrainingLoad,
 };
@@ -133,6 +134,14 @@ pub async fn recovery(st: State<'_, AppState>, days: i64) -> Res<Vec<RecoveryDay
 #[tauri::command]
 pub async fn fuel(st: State<'_, AppState>, days: i64) -> Res<Vec<FuelPoint>> {
     dashboard::fuel(&st.rt.store, &st.rt.settings(), today(&st), days)
+        .await
+        .map_err(err)
+}
+
+#[tauri::command]
+pub async fn weight_goal(st: State<'_, AppState>, date: Option<String>) -> Res<Option<WeightGoal>> {
+    let d = day_or_today(&st, date)?;
+    dashboard::weight_goal_progress(&st.rt.store, &st.rt.settings(), d)
         .await
         .map_err(err)
 }

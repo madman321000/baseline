@@ -53,6 +53,14 @@ export function weight(kg: number | null | undefined, u: Units, digits = 1): str
 export const weightValue = (kg: number, u: Units): number =>
   u === "imperial" ? kg * LB_PER_KG : kg;
 
+export const weightToKg = (v: number, u: Units): number => (u === "imperial" ? v / LB_PER_KG : v);
+
+export function convertWeightInput(text: string, from: Units, to: Units): string {
+  const v = Number(text);
+  if (text.trim() === "" || !Number.isFinite(v)) return text;
+  return weightValue(weightToKg(v, from), to).toFixed(1);
+}
+
 export function num(v: number | null | undefined, digits = 0, unit = ""): string {
   if (v == null || !isFinite(v)) return dash;
   return `${v.toFixed(digits)}${unit ? ` ${unit}` : ""}`;

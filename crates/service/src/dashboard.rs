@@ -9,6 +9,7 @@ use baseline_core::metrics::readiness::{compare_to_baseline, trend_arrow, Arrow,
 use baseline_core::metrics::running::{weekly_running, RunInput, WeeklyRunning};
 use baseline_core::metrics::trimp::{default_hr, HrParams};
 use baseline_core::metrics::weekly_zones::{weekly_zones, WeeklyZones};
+use baseline_core::metrics::weight_goal::{weight_goal, WeightGoal, MONTH_DAYS};
 use baseline_core::metrics::{acwr_band, daily_load, pmc, AcwrBand, LoadPoint};
 use baseline_core::model::{metric, Activity, Source, SportFamily};
 use baseline_store::{ActivityRow, Store};
@@ -351,6 +352,20 @@ async fn weight_trend_series(
             .filter(|(d, _)| *d >= from)
             .collect(),
     )
+}
+
+pub async fn weight_goal_progress(
+    store: &Store,
+    s: &Settings,
+    to: NaiveDate,
+) -> Result<Option<WeightGoal>> {
+    let Some(goal_kg) = s.weight_goal_kg else {
+        return Ok(None);
+    };
+    let from = to - Duration::days(MONTH_DAYS);
+    let weights = values(&series(store, metric::WEIGHT_KG, from, to).await?);
+    let trend = weight_trend_series(store, from, to).await?;
+    Ok(Some(weight_goal(goal_kg, &weights, &trend, to)))
 }
 
 /// Daily fuel for `[to − days + 1, to]`.

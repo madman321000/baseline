@@ -222,6 +222,7 @@ pub fn run() {
             commands::running,
             commands::recovery,
             commands::fuel,
+            commands::weight_goal,
             commands::activities,
             commands::unlinked_records,
             commands::merge_activities,

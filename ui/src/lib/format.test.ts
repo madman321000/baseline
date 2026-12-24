@@ -1,7 +1,32 @@
 import { describe, expect, it } from "vitest";
-import { clock, day, distance, duration, pace, shiftDay, signed, stepDay, weight } from "./format";
+import {
+  clock,
+  day,
+  distance,
+  duration,
+  pace,
+  shiftDay,
+  signed,
+  stepDay,
+  weight,
+  convertWeightInput,
+  weightToKg,
+  weightValue,
+} from "./format";
 
 describe("format", () => {
+  it("converts weights between display units and kg", () => {
+    expect(weightToKg(80, "metric")).toBe(80);
+    expect(weightToKg(weightValue(80, "imperial"), "imperial")).toBeCloseTo(80, 9);
+  });
+
+  it("converts a typed weight when the units change", () => {
+    expect(convertWeightInput("75.0", "metric", "imperial")).toBe("165.3");
+    expect(convertWeightInput("165.3", "imperial", "metric")).toBe("75.0");
+    expect(convertWeightInput("", "metric", "imperial")).toBe("");
+    expect(convertWeightInput("abc", "metric", "imperial")).toBe("abc");
+  });
+
   it("formats distance and pace in both unit systems", () => {
     expect(distance(5000, "metric")).toBe("5.0 km");
     expect(distance(1609.344, "imperial", 2)).toBe("1.00 mi");

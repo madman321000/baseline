@@ -8,6 +8,7 @@ pub mod running;
 pub mod stats;
 pub mod trimp;
 pub mod weekly_zones;
+pub mod weight_goal;
 
 pub use load::{acwr, acwr_band, daily_load, pmc, AcwrBand, LoadPoint};
 pub use readiness::{trend_arrow, Arrow};

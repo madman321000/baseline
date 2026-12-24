@@ -2,6 +2,7 @@
   import { appInfo, errText, getSettings, saveSettings } from "../lib/api";
   import type { AppInfo } from "../lib/bindings/AppInfo";
   import type { Settings } from "../lib/bindings/Settings";
+  import { convertWeightInput, weightValue, weightToKg } from "../lib/format";
   import Loading from "../components/Loading.svelte";
 
   let { onsaved }: { onsaved: (s: Settings) => void } = $props();
@@ -14,6 +15,8 @@
   // Optional numbers are edited as text: empty = derived default.
   let hrMax = $state("");
   let hrRest = $state("");
+  let weightGoalInput = $state("");
+  let goalUnits = $state<Settings["units"]>("metric");
 
   const zones: string[] = (Intl as any).supportedValuesOf?.("timeZone") ?? [];
 
@@ -23,6 +26,9 @@
       info = i;
       hrMax = x.hr_max == null ? "" : String(x.hr_max);
       hrRest = x.hr_rest == null ? "" : String(x.hr_rest);
+      goalUnits = x.units;
+      weightGoalInput =
+        x.weight_goal_kg == null ? "" : weightValue(x.weight_goal_kg, x.units).toFixed(1);
     })
     .catch((e) => (error = errText(e)));
 
@@ -35,6 +41,12 @@
       : `${name} must be a number from ${lo} to ${hi}, or empty.`;
   }
 
+  function unitsChanged() {
+    if (!s) return;
+    weightGoalInput = convertWeightInput(weightGoalInput, goalUnits, s.units);
+    goalUnits = s.units;
+  }
+
   async function save(e: SubmitEvent) {
     e.preventDefault();
     if (!s) return;
@@ -44,13 +56,22 @@
     try {
       const max = opt(hrMax, "Max HR", 100, 240);
       const rest = opt(hrRest, "Resting HR", 25, 120);
-      const bad = [max, rest].find((x) => typeof x === "string");
+      const goalInDisplayUnits = opt(
+        weightGoalInput,
+        "Weight goal",
+        Math.ceil(weightValue(20, goalUnits)),
+        Math.floor(weightValue(500, goalUnits)),
+      );
+      const bad = [max, rest, goalInDisplayUnits].find((x) => typeof x === "string");
       if (typeof bad === "string") throw bad;
+      const goalKg =
+        goalInDisplayUnits == null ? null : weightToKg(goalInDisplayUnits as number, goalUnits);
       if (!Number.isFinite(s.protein_g_per_kg)) throw "Protein target must be a number.";
       const next = await saveSettings({
         ...s,
         hr_max: max as number | null,
         hr_rest: rest as number | null,
+        weight_goal_kg: goalKg,
       });
       s = next;
       saved = "Saved.";
@@ -81,10 +102,14 @@
           </label>
           <label class="field">
             Units
-            <select bind:value={s.units}>
+            <select bind:value={s.units} onchange={unitsChanged}>
               <option value="metric">Metric (km, kg)</option>
               <option value="imperial">Imperial (mi, lb)</option>
             </select>
+          </label>
+          <label class="field">
+            Weight goal ({s.units === "imperial" ? "lb" : "kg"})
+            <input inputmode="decimal" bind:value={weightGoalInput} placeholder="none" />
           </label>
           <label class="field row-field">
             <input type="checkbox" bind:checked={s.launch_at_login} />

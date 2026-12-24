@@ -31,6 +31,8 @@ pub struct Settings {
     pub hr_rest: Option<f64>,
     pub sex: TrimpSex,
     pub protein_g_per_kg: f64,
+    /// Target body weight in kg (stored in SI whatever the display units).
+    pub weight_goal_kg: Option<f64>,
     /// How far back the first Strava/WHOOP sync goes.
     pub backfill_days: u32,
     pub sync_minutes: u32,
@@ -53,6 +55,7 @@ impl Default for Settings {
             hr_rest: None,
             sex: TrimpSex::Male,
             protein_g_per_kg: baseline_core::metrics::fuel::DEFAULT_PROTEIN_G_PER_KG,
+            weight_goal_kg: None,
             backfill_days: 365,
             sync_minutes: 30,
             launch_at_login: false,
@@ -90,6 +93,12 @@ impl Settings {
         }
         if !(self.protein_g_per_kg.is_finite() && (0.5..=4.0).contains(&self.protein_g_per_kg)) {
             return bad("protein target must be 0.5–4 g/kg");
+        }
+        if !self
+            .weight_goal_kg
+            .is_none_or(|g| g.is_finite() && (20.0..=500.0).contains(&g))
+        {
+            return bad("weight goal must be 20–500 kg");
         }
         if !(1..=3650).contains(&self.backfill_days) {
             return bad("backfill must be 1–3650 days");
@@ -151,6 +160,11 @@ mod tests {
         save(&store, &s).await.unwrap();
         assert_eq!(load(&store).await.unwrap(), s);
         assert_eq!(s.tz(), chrono_tz::America::Los_Angeles);
+        let goal = Settings {
+            weight_goal_kg: Some(75.0),
+            ..Settings::default()
+        };
+        assert_eq!(goal.validate().unwrap().weight_goal_kg, Some(75.0));
 
         for bad in [
             Settings {
@@ -173,6 +187,14 @@ mod tests {
             },
             Settings {
                 protein_g_per_kg: 0.0,
+                ..Settings::default()
+            },
+            Settings {
+                weight_goal_kg: Some(5.0),
+                ..Settings::default()
+            },
+            Settings {
+                weight_goal_kg: Some(f64::NAN),
                 ..Settings::default()
             },
         ] {

@@ -14,6 +14,7 @@ import type { Running } from "./bindings/Running";
 import type { Settings } from "./bindings/Settings";
 import type { Today } from "./bindings/Today";
 import type { TrainingLoad } from "./bindings/TrainingLoad";
+import type { WeightGoal } from "./bindings/WeightGoal";
 
 /** True when running inside the Tauri webview (false in plain `vite dev` / tests). */
 export const inTauri = (): boolean =>
@@ -36,6 +37,8 @@ export const trainingLoad = (days: number) => call<TrainingLoad>("training_load"
 export const running = (weeks: number) => call<Running>("running", { weeks });
 export const recovery = (days: number) => call<RecoveryDay[]>("recovery", { days });
 export const fuel = (days: number) => call<FuelPoint[]>("fuel", { days });
+export const weightGoal = (date?: string) =>
+  call<WeightGoal | null>("weight_goal", { date: date ?? null });
 
 export const activities = (days: number) => call<ActivityItem[]>("activities", { days });
 export const unlinkedRecords = (days: number) => call<RawSummary[]>("unlinked_records", { days });
