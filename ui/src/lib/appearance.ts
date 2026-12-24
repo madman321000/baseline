@@ -30,6 +30,8 @@ export function saveScheme(scheme: ColorScheme): void {
   localStorage.setItem(SCHEME_KEY, scheme);
 }
 
+export const APPEARANCES: readonly Appearance[] = ["light", "dark", "system"];
+
 export function saveAppearance(appearance: Appearance): void {
   localStorage.setItem(APPEARANCE_KEY, appearance);
 }
