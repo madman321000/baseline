@@ -17,6 +17,7 @@
   import type { Provider } from "../lib/bindings/Provider";
   import * as f from "../lib/format";
   import Loading from "../components/Loading.svelte";
+  import RepCountCard from "../components/RepCountCard.svelte";
 
   let { tick }: { tick: number } = $props();
 
@@ -210,6 +211,8 @@
         </div>
       {/each}
     </div>
+
+    <RepCountCard {tick} />
 
     <div class="card">
       <div class="page-head">

@@ -3,6 +3,7 @@
 
 pub mod dashboard;
 pub mod error;
+pub mod repcount;
 pub mod runtime;
 pub mod scheduler;
 pub mod secrets;

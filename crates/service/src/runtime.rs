@@ -116,7 +116,7 @@ pub struct Runtime {
     status: Mutex<HashMap<Provider, SyncStatus>>,
     pending: Mutex<HashMap<Provider, String>>,
     /// One sync or recompute at a time (they write the same canonical rows).
-    work: tokio::sync::Mutex<()>,
+    pub(crate) work: tokio::sync::Mutex<()>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {

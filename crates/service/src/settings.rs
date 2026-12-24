@@ -45,6 +45,8 @@ pub struct Settings {
     /// OAuth client IDs of the user's own API applications (not secret; secrets are in the Keychain).
     pub strava_client_id: String,
     pub whoop_client_id: String,
+    /// Folder watched for RepCount CSV exports (empty = none).
+    pub repcount_folder: String,
     /// Extra exercise-name merges on top of the built-in ones (`from` is matched case-insensitively).
     pub lift_merges: Vec<LiftMerge>,
     /// Lifts used for relative strength.
@@ -71,6 +73,7 @@ impl Default for Settings {
             oauth_port: 8766,
             strava_client_id: String::new(),
             whoop_client_id: String::new(),
+            repcount_folder: String::new(),
             lift_merges: Vec::new(),
             main_lifts: default_main_lifts(),
             tracked_lifts: default_tracked_lifts(),
@@ -150,6 +153,7 @@ impl Settings {
         self.tracked_lifts = clean_names(self.tracked_lifts);
         self.strava_client_id = self.strava_client_id.trim().into();
         self.whoop_client_id = self.whoop_client_id.trim().into();
+        self.repcount_folder = self.repcount_folder.trim().into();
         Ok(self)
     }
 }

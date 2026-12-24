@@ -12,6 +12,8 @@ pub enum ServiceError {
     NotConfigured(&'static str),
     #[error("{0}: {1}")]
     Connect(&'static str, String),
+    #[error("cannot read the RepCount folder {0}: {1}")]
+    Folder(String, String),
     #[error("JSON: {0}")]
     Json(#[from] serde_json::Error),
 }

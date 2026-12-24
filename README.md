@@ -55,6 +55,15 @@ Open **Connections**. Each source is independent; connect whichever you use.
 > Not yet verified: whether WHOOP's dashboard accepts an `http://127.0.0.1` redirect URI for every app type. If it
 > refuses, please open an issue with the message it shows.
 
+### RepCount
+1. In RepCount (Premium) open **Statistics** and use the **CSV export** at the bottom.
+2. From the share sheet, save the file to the folder Baseline watches (for example a folder in iCloud Drive).
+3. On the **RepCount** card, enter that folder under **Watched folder** and press **Save folder**. Baseline imports
+   new or changed `.csv` files there at startup and on each sync. **Import CSV** imports one file by hand.
+
+The card shows the last import time and how many sets were new, already stored (existing) or unreadable (bad).
+Every export holds your full history, so importing the same file again adds nothing.
+
 ### Apple Health via Health Auto Export (HAE)
 Your iPhone pushes Apple Health data to Baseline over your local network. Nutrition from **MacroFactor** arrives
 this way: in MacroFactor, allow it to write nutrition to Apple Health.

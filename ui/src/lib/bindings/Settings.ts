@@ -29,6 +29,10 @@ hae_summarize: boolean, hae_port: number, oauth_port: number,
  */
 strava_client_id: string, whoop_client_id: string, 
 /**
+ * Folder watched for RepCount CSV exports (empty = none).
+ */
+repcount_folder: string, 
+/**
  * Extra exercise-name merges on top of the built-in ones (`from` is matched case-insensitively).
  */
 lift_merges: Array<LiftMerge>, 
