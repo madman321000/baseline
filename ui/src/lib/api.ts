@@ -9,6 +9,8 @@ import type { FuelPoint } from "./bindings/FuelPoint";
 import type { HaeInfo } from "./bindings/HaeInfo";
 import type { Provider } from "./bindings/Provider";
 import type { RawSummary } from "./bindings/RawSummary";
+import type { RepCountCounts } from "./bindings/RepCountCounts";
+import type { RepCountStatus } from "./bindings/RepCountStatus";
 import type { RecoveryDay } from "./bindings/RecoveryDay";
 import type { Running } from "./bindings/Running";
 import type { Settings } from "./bindings/Settings";
@@ -55,6 +57,10 @@ export const connect = (provider: Provider) => call<Connection>("connect", { pro
 export const cancelConnect = (provider: Provider) => call<void>("cancel_connect", { provider });
 export const disconnect = (provider: Provider) => call<Connection>("disconnect", { provider });
 export const syncNow = () => call<void>("sync_now");
+
+export const repcountStatus = () => call<RepCountStatus>("repcount_status");
+export const importRepcountCsv = (name: string, text: string) =>
+  call<RepCountCounts>("import_repcount_csv", { name, text });
 
 export const haeInfo = () => call<HaeInfo>("hae_info");
 export const rotateHae = () => call<HaeInfo>("rotate_hae");

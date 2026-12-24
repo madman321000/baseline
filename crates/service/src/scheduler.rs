@@ -29,8 +29,20 @@ pub enum Changed {
     Data,
 }
 
+async fn scan_repcount(rt: &Runtime, now: DateTime<Utc>, notify: &(dyn Fn(Changed) + Send + Sync)) {
+    match rt.scan_repcount_folder(now).await {
+        Ok(Some(_)) => notify(Changed::Data),
+        Ok(None) => {}
+        Err(e) => {
+            tracing::warn!("RepCount folder scan failed: {e}");
+            notify(Changed::Status);
+        }
+    }
+}
+
 async fn sync_providers(rt: &Runtime, only_stale: bool, notify: &(dyn Fn(Changed) + Send + Sync)) {
     let now = Utc::now();
+    scan_repcount(rt, now, notify).await;
     for p in Provider::ALL {
         if only_stale
             && rt

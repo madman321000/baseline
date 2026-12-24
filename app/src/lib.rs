@@ -234,6 +234,8 @@ pub fn run() {
             commands::cancel_connect,
             commands::disconnect,
             commands::sync_now,
+            commands::repcount_status,
+            commands::import_repcount_csv,
             commands::hae_info,
             commands::rotate_hae,
         ])

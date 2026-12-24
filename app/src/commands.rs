@@ -6,6 +6,7 @@ use baseline_core::metrics::weight_goal::WeightGoal;
 use baseline_service::dashboard::{
     self, ActivityItem, FuelPoint, RawSummary, RecoveryDay, Running, Today, TrainingLoad,
 };
+use baseline_service::repcount::{RepCountCounts, RepCountStatus};
 use baseline_service::scheduler::Command;
 use baseline_service::secrets::{hae_token, rotate_hae_token};
 use baseline_service::settings::Settings;
@@ -249,6 +250,27 @@ pub fn sync_now(st: State<'_, AppState>) -> Res<()> {
     st.sched
         .try_send(Command::SyncNow)
         .map_err(|_| "a sync is already queued".to_string())
+}
+
+#[tauri::command]
+pub async fn repcount_status(st: State<'_, AppState>) -> Res<RepCountStatus> {
+    st.rt.repcount_status().await.map_err(err)
+}
+
+#[tauri::command]
+pub async fn import_repcount_csv(
+    app: tauri::AppHandle,
+    st: State<'_, AppState>,
+    name: String,
+    text: String,
+) -> Res<RepCountCounts> {
+    let counts = st
+        .rt
+        .import_repcount_csv(&name, &text, Utc::now())
+        .await
+        .map_err(err)?;
+    crate::emit_changed(&app, "data");
+    Ok(counts)
 }
 
 /// Source address of the default route. A UDP `connect` sends nothing. With a VPN this is the

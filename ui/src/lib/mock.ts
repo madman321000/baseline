@@ -244,6 +244,7 @@ const settings: Settings = {
   oauth_port: 8766,
   strava_client_id: "12345",
   whoop_client_id: "",
+  repcount_folder: "~/Library/Mobile Documents/com~apple~CloudDocs/RepCount",
   lift_merges: [],
   main_lifts: ["Bench Press", "Hack squat", "Deadlift"],
   tracked_lifts: ["Lat pulldown", "Squat"],
@@ -384,6 +385,15 @@ export async function mock<T>(cmd: string, args: Record<string, unknown> = {}): 
     hae_info: () => hae,
     rotate_hae: () => hae,
     sync_now: () => undefined,
+    repcount_status: () => ({
+      folder: settings.repcount_folder,
+      last_import: {
+        at: `${TODAY}T08:00:00Z`,
+        counts: { new: 12, existing: 340, bad: 0 },
+      },
+      error: null,
+    }),
+    import_repcount_csv: () => ({ new: 12, existing: 340, bad: 0 }),
   };
   const f = answers[cmd];
   if (!f) throw `"${cmd}" is only available in the Baseline app`;
