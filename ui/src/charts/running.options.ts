@@ -5,18 +5,31 @@ import type { Units } from "../lib/bindings/Units";
 import type { WeeklyRunning } from "../lib/bindings/WeeklyRunning";
 import type { WeeklyZones } from "../lib/bindings/WeeklyZones";
 import { clock, distanceValue, paceValue, shortDay } from "../lib/format";
-import { base, ink, series, tooltipBase, xAxisBase, yAxisBase, zones } from "./theme";
+import {
+  activePalette,
+  axis3d,
+  base,
+  tooltipBase,
+  xAxisBase,
+  yAxisBase,
+  type Palette,
+} from "./theme";
 
 const r2 = (v: number) => Math.round(v * 100) / 100;
 const unitLabel = (u: Units) => (u === "imperial" ? "mi" : "km");
 
 /** Weekly running distance. */
-export function weeklyDistanceOption(weeks: WeeklyRunning[], u: Units): EChartsOption {
+export function weeklyDistanceOption(
+  weeks: WeeklyRunning[],
+  u: Units,
+  p: Palette = activePalette(),
+): EChartsOption {
+  const { series } = p;
   return {
-    ...base(),
+    ...base(p),
     legend: { show: false },
-    xAxis: { ...xAxisBase, type: "category", data: weeks.map((w) => shortDay(w.week_start)) },
-    yAxis: { ...yAxisBase, type: "value", name: unitLabel(u) },
+    xAxis: { ...xAxisBase(p), type: "category", data: weeks.map((w) => shortDay(w.week_start)) },
+    yAxis: { ...yAxisBase(p), type: "value", name: unitLabel(u) },
     series: [
       {
         name: `Distance (${unitLabel(u)})`,
@@ -30,17 +43,21 @@ export function weeklyDistanceOption(weeks: WeeklyRunning[], u: Units): EChartsO
 }
 
 /** Share of weekly time in each HR zone, stacked to 100%. */
-export function zonesStackedOption(weeks: WeeklyZones[]): EChartsOption {
+export function zonesStackedOption(
+  weeks: WeeklyZones[],
+  p: Palette = activePalette(),
+): EChartsOption {
+  const { ink, zones } = p;
   return {
-    ...base(),
+    ...base(p),
     tooltip: {
-      ...tooltipBase,
+      ...tooltipBase(p),
       trigger: "axis",
       valueFormatter: (v: any) => `${Math.round(Number(v))}%`,
     },
-    xAxis: { ...xAxisBase, type: "category", data: weeks.map((w) => shortDay(w.week_start)) },
+    xAxis: { ...xAxisBase(p), type: "category", data: weeks.map((w) => shortDay(w.week_start)) },
     yAxis: {
-      ...yAxisBase,
+      ...yAxisBase(p),
       type: "value",
       max: 100,
       axisLabel: { color: ink.secondary, formatter: "{value}%" },
@@ -62,45 +79,50 @@ export function zonesStackedOption(weeks: WeeklyZones[]): EChartsOption {
 }
 
 /** Pace axis: seconds per km/mi shown as m:ss, faster at the top. */
-function paceAxis(u: Units) {
+function paceAxis(u: Units, p: Palette) {
   return {
-    ...yAxisBase,
+    ...yAxisBase(p),
     type: "value" as const,
     name: `Pace /${unitLabel(u)}`,
     inverse: true,
     scale: true,
-    axisLabel: { color: ink.secondary, formatter: (v: number) => clock(v) },
+    axisLabel: { color: p.ink.secondary, formatter: (v: number) => clock(v) },
   };
 }
 
 /** 2D equivalent of the 3D hero: pace vs average HR; newer runs are lighter. */
-export function paceHrOption(runs: RunPoint[], u: Units): EChartsOption {
+export function paceHrOption(
+  runs: RunPoint[],
+  u: Units,
+  p: Palette = activePalette(),
+): EChartsOption {
+  const { ink, sequential } = p;
   const pts = runs.filter((r) => r.avg_hr != null && r.pace_s_per_km > 0);
   return {
-    ...base(),
+    ...base(p),
     legend: { show: false },
     tooltip: {
-      ...tooltipBase,
+      ...tooltipBase(p),
       trigger: "item",
       formatter: (p: any) =>
         `${shortDay(p.data[2])}<br/>${clock(p.data[1])} /${unitLabel(u)} · ${p.data[0]} bpm`,
     },
     xAxis: {
-      ...xAxisBase,
+      ...xAxisBase(p),
       type: "value",
       name: "Avg HR (bpm)",
       scale: true,
       nameLocation: "middle",
       nameGap: 24,
     },
-    yAxis: paceAxis(u),
+    yAxis: paceAxis(u, p),
     grid: { left: 56, right: 16, top: 36, bottom: 40 },
     visualMap: {
       show: false,
       dimension: 3,
       min: 0,
       max: Math.max(1, pts.length - 1),
-      inRange: { color: ["#1757ac", "#9dc8f7"] },
+      inRange: { color: [sequential[1], sequential[5]] },
     },
     series: [
       {
@@ -119,40 +141,39 @@ export function paceHrOption(runs: RunPoint[], u: Units): EChartsOption {
 }
 
 /** 3D hero: date × HR × pace, slowly rotating. */
-export function paceHr3dOption(runs: RunPoint[], u: Units): EChartsOption {
+export function paceHr3dOption(
+  runs: RunPoint[],
+  u: Units,
+  p: Palette = activePalette(),
+): EChartsOption {
   const pts = runs.filter((r) => r.avg_hr != null && r.pace_s_per_km > 0);
-  const axis3d = {
-    axisLine: { lineStyle: { color: ink.axis } },
-    axisLabel: { textStyle: { color: ink.secondary, fontSize: 10 } },
-    splitLine: { lineStyle: { color: ink.grid } },
-    nameTextStyle: { color: ink.secondary },
-  };
+  const axis = axis3d(p);
   return {
     backgroundColor: "transparent",
-    tooltip: { ...tooltipBase },
+    tooltip: { ...tooltipBase(p) },
     visualMap: {
       show: false,
       dimension: 0,
       min: 0,
       max: Math.max(1, pts.length - 1),
-      inRange: { color: ["#1757ac", "#9dc8f7"] },
+      inRange: { color: [p.sequential[1], p.sequential[5]] },
     },
     xAxis3D: {
-      ...axis3d,
+      ...axis,
       type: "value",
       name: "Run",
       axisLabel: {
-        ...axis3d.axisLabel,
+        ...axis.axisLabel,
         formatter: (v: number) => (pts[v] ? shortDay(pts[v].date) : ""),
       },
     },
-    yAxis3D: { ...axis3d, type: "value", name: "HR", scale: true },
+    yAxis3D: { ...axis, type: "value", name: "HR", scale: true },
     zAxis3D: {
-      ...axis3d,
+      ...axis,
       type: "value",
       name: "Pace",
       scale: true,
-      axisLabel: { ...axis3d.axisLabel, formatter: (v: number) => clock(v) },
+      axisLabel: { ...axis.axisLabel, formatter: (v: number) => clock(v) },
     },
     grid3D: {
       viewControl: { autoRotate: true, autoRotateSpeed: 4, distance: 270 },

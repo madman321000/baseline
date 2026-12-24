@@ -4,7 +4,15 @@ import type { FuelPoint } from "../lib/bindings/FuelPoint";
 import type { RecoveryDay } from "../lib/bindings/RecoveryDay";
 import type { Units } from "../lib/bindings/Units";
 import { shortDay, weightValue } from "../lib/format";
-import { base, ink, series, tooltipBase, xAxisBase, yAxisBase } from "./theme";
+import {
+  activePalette,
+  axis3d,
+  base,
+  tooltipBase,
+  xAxisBase,
+  yAxisBase,
+  type Palette,
+} from "./theme";
 
 const r1 = (v: number | null | undefined) => (v == null ? null : Math.round(v * 10) / 10);
 
@@ -14,13 +22,14 @@ export function trendOption(
   values: (number | null)[],
   name: string,
   color: string,
+  p: Palette = activePalette(),
 ): EChartsOption {
   return {
-    ...base(),
+    ...base(p),
     legend: { show: false },
     grid: { left: 48, right: 16, top: 28, bottom: 28 },
-    xAxis: { ...xAxisBase, type: "category", data: days.map((d) => shortDay(d.date)) },
-    yAxis: { ...yAxisBase, type: "value", name, scale: true },
+    xAxis: { ...xAxisBase(p), type: "category", data: days.map((d) => shortDay(d.date)) },
+    yAxis: { ...yAxisBase(p), type: "value", name, scale: true },
     series: [
       {
         name,
@@ -35,49 +44,53 @@ export function trendOption(
   };
 }
 
-export const hrvOption = (d: RecoveryDay[]) =>
+export const hrvOption = (d: RecoveryDay[], p: Palette = activePalette()) =>
   trendOption(
     d,
     d.map((x) => x.hrv_ms),
     "HRV (ms)",
-    series[0],
+    p.series[0],
+    p,
   );
-export const rhrOption = (d: RecoveryDay[]) =>
+export const rhrOption = (d: RecoveryDay[], p: Palette = activePalette()) =>
   trendOption(
     d,
     d.map((x) => x.rhr),
     "Resting HR (bpm)",
-    series[1],
+    p.series[1],
+    p,
   );
-export const sleepOption = (d: RecoveryDay[]) =>
+export const sleepOption = (d: RecoveryDay[], p: Palette = activePalette()) =>
   trendOption(
     d,
     d.map((x) => (x.sleep_s == null ? null : x.sleep_s / 3600)),
     "Sleep (h)",
-    series[2],
+    p.series[2],
+    p,
   );
 
 /** 2D equivalent of the 3D hero: previous day's load vs that morning's HRV. */
-export function loadHrvOption(days: RecoveryDay[]): EChartsOption {
+export function loadHrvOption(days: RecoveryDay[], p: Palette = activePalette()): EChartsOption {
+  const { ink, series } = p;
   const pts = days.filter((d) => d.hrv_ms != null);
   return {
-    ...base(),
+    ...base(p),
     legend: { show: false },
     tooltip: {
-      ...tooltipBase,
+      ...tooltipBase(p),
       trigger: "item",
       formatter: (p: any) =>
         `${shortDay(p.data[2])}<br/>Load day before ${p.data[0]} · HRV ${p.data[1]} ms`,
     },
     grid: { left: 48, right: 16, top: 28, bottom: 40 },
     xAxis: {
-      ...xAxisBase,
+      ...xAxisBase(p),
       type: "value",
       name: "Load the day before (TRIMP)",
       nameLocation: "middle",
       nameGap: 24,
     },
-    yAxis: { ...yAxisBase, type: "value", name: "HRV (ms)", scale: true },
+    yAxis: { ...yAxisBase(p), type: "value", name: "HRV (ms)", scale: true },
     series: [
       {
         type: "scatter",
@@ -90,27 +103,22 @@ export function loadHrvOption(days: RecoveryDay[]): EChartsOption {
 }
 
 /** 3D hero: load the day before × sleep × HRV, slowly rotating. */
-export function loadHrv3dOption(days: RecoveryDay[]): EChartsOption {
+export function loadHrv3dOption(days: RecoveryDay[], p: Palette = activePalette()): EChartsOption {
   const pts = days.filter((d) => d.hrv_ms != null && d.sleep_s != null);
-  const axis3d = {
-    axisLine: { lineStyle: { color: ink.axis } },
-    axisLabel: { textStyle: { color: ink.secondary, fontSize: 10 } },
-    splitLine: { lineStyle: { color: ink.grid } },
-    nameTextStyle: { color: ink.secondary },
-  };
+  const axis = axis3d(p);
   return {
     backgroundColor: "transparent",
-    tooltip: { ...tooltipBase },
+    tooltip: { ...tooltipBase(p) },
     visualMap: {
       show: false,
       dimension: 2,
       min: Math.min(...pts.map((d) => d.hrv_ms ?? 0)),
       max: Math.max(1, ...pts.map((d) => d.hrv_ms ?? 0)),
-      inRange: { color: ["#1757ac", "#9dc8f7"] },
+      inRange: { color: [p.sequential[1], p.sequential[5]] },
     },
-    xAxis3D: { ...axis3d, type: "value", name: "Load before" },
-    yAxis3D: { ...axis3d, type: "value", name: "Sleep h", scale: true },
-    zAxis3D: { ...axis3d, type: "value", name: "HRV", scale: true },
+    xAxis3D: { ...axis, type: "value", name: "Load before" },
+    yAxis3D: { ...axis, type: "value", name: "Sleep h", scale: true },
+    zAxis3D: { ...axis, type: "value", name: "HRV", scale: true },
     grid3D: {
       viewControl: { autoRotate: true, autoRotateSpeed: 4, distance: 270 },
       environment: "none",
@@ -126,11 +134,12 @@ export function loadHrv3dOption(days: RecoveryDay[]): EChartsOption {
 }
 
 /** Energy in vs out per day (kcal), grouped bars on one axis. */
-export function energyOption(points: FuelPoint[]): EChartsOption {
+export function energyOption(points: FuelPoint[], p: Palette = activePalette()): EChartsOption {
+  const { series } = p;
   return {
-    ...base(),
-    xAxis: { ...xAxisBase, type: "category", data: points.map((p) => shortDay(p.date)) },
-    yAxis: { ...yAxisBase, type: "value", name: "kcal" },
+    ...base(p),
+    xAxis: { ...xAxisBase(p), type: "category", data: points.map((p) => shortDay(p.date)) },
+    yAxis: { ...yAxisBase(p), type: "value", name: "kcal" },
     series: [
       {
         name: "In",
@@ -152,11 +161,12 @@ export function energyOption(points: FuelPoint[]): EChartsOption {
 }
 
 /** Protein eaten vs the target (grams). */
-export function proteinOption(points: FuelPoint[]): EChartsOption {
+export function proteinOption(points: FuelPoint[], p: Palette = activePalette()): EChartsOption {
+  const { ink, series } = p;
   return {
-    ...base(),
-    xAxis: { ...xAxisBase, type: "category", data: points.map((p) => shortDay(p.date)) },
-    yAxis: { ...yAxisBase, type: "value", name: "Protein (g)" },
+    ...base(p),
+    xAxis: { ...xAxisBase(p), type: "category", data: points.map((p) => shortDay(p.date)) },
+    yAxis: { ...yAxisBase(p), type: "value", name: "Protein (g)" },
     series: [
       {
         name: "Protein",
@@ -183,15 +193,17 @@ export function weightOption(
   points: FuelPoint[],
   u: Units,
   goalKg: number | null = null,
+  p: Palette = activePalette(),
 ): EChartsOption {
+  const { ink, series } = p;
   const unit = u === "imperial" ? "lb" : "kg";
   const conv = (v: number | null) => (v == null ? null : r1(weightValue(v, u)));
   const goal = goalKg == null ? null : r1(weightValue(goalKg, u));
   const yAxis =
     goal == null
-      ? { ...yAxisBase, type: "value" as const, name: unit, scale: true }
+      ? { ...yAxisBase(p), type: "value" as const, name: unit, scale: true }
       : {
-          ...yAxisBase,
+          ...yAxisBase(p),
           type: "value" as const,
           name: unit,
           scale: true,
@@ -199,8 +211,8 @@ export function weightOption(
           max: (v: { max: number }) => Math.max(v.max, goal),
         };
   return {
-    ...base(),
-    xAxis: { ...xAxisBase, type: "category", data: points.map((p) => shortDay(p.date)) },
+    ...base(p),
+    xAxis: { ...xAxisBase(p), type: "category", data: points.map((p) => shortDay(p.date)) },
     yAxis,
     series: [
       {

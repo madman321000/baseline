@@ -4,7 +4,7 @@
   import EChart from "../charts/EChart.svelte";
   import LoadHrvHero from "../charts/LoadHrvHero.svelte";
   import { hrvOption, rhrOption, sleepOption, trendOption } from "../charts/recovery.options";
-  import { series } from "../charts/theme";
+  import { activePalette } from "../charts/theme";
   import Loading from "../components/Loading.svelte";
   import Range from "../components/Range.svelte";
 
@@ -57,7 +57,7 @@
             data,
             data.map((d) => d.score),
             "Recovery (%)",
-            series[2],
+            activePalette().series[2],
           )}
           empty={!has("score")}
           height={180}
