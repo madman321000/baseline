@@ -26,6 +26,13 @@ bundle:
 # Full quality gate (what CI runs).
 check: fmt-check ui-dist clippy core-purity test ui-check
 
+# Small Linux-friendly gate that CI runs. Builds and the full gate stay local: run `just check`.
+ci: core-purity
+    cargo fmt --all -- --check
+    cargo clippy -p baseline-core --all-targets -- -D warnings
+    cargo test -p baseline-core
+    python3 -I scripts/test_scrub_fixtures.py
+
 # Fast gate used by the Claude Code Stop hook: fmt + clippy + core tests.
 check-fast: fmt-check ui-dist clippy
     cargo nextest run -p baseline-core --no-tests=pass
