@@ -162,6 +162,24 @@ load is finite and > 0. Assisted sets are skipped when bodyweight is unknown or 
   `None` when either window has no counted set.
 - **Relative strength** = e1RM / bodyweight; `None` when bodyweight is unknown or not positive.
 
+### Lift catalog — `lifts.rs`
+
+Maps exercise names as written in RepCount to a canonical lift. Names are matched case-insensitively after trimming;
+unknown exercises keep their trimmed name.
+
+- **Default merges**: Pulldowns → Lat pulldown, Overhead press → Shoulder press, Tricep press down → Pushdowns.
+- **Main lifts** (relative strength): Bench Press, Hack squat, Deadlift.
+- **Tracked lifts** (1RM series, in addition to the main lifts): Lat pulldown, Cable Row, Barbell Row, T bar row,
+  Straight arm lat pulldown, Face pulls, Incline Dumbbell Press, Shoulder Dumbbell Press, Incline Bench Press,
+  Chest press, Shoulder press, Seated mid chest cable fly, Machine flies, Pushdowns, Overhead tricep rope extension,
+  Barbell Bicep Curl, Hammer Curl, Curl machine 2, Curl machine, Incline dumbell curls, Cable curl, Squat,
+  Split Squats, Leg Curls, Leg Extensions, Assisted Dips (assisted).
+- **Overrides** (Settings): `lift_merges` (extra from → to pairs, added to the defaults), `main_lifts` and
+  `tracked_lifts` (replace the default lists). Each `from` may appear only once (ignoring case). A merge target is
+  resolved after all merges are applied, so a merge into a name that is itself merged follows the chain (cycles stop).
+- **Volume** (`strength::total_volume_kg`): sum of effective load × reps over every set except warm-ups, tracked or
+  not. Dropsets count; assisted sets use bodyweight + load and are skipped when bodyweight is unknown.
+
 ## Weekly running — `metrics/running.rs`
 
 ISO weeks, starting Monday. **Runs only** (`SportFamily::Run`: Run, TrailRun, VirtualRun, treadmill…).
