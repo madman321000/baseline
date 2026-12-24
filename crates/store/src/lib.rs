@@ -9,6 +9,7 @@ mod daily;
 mod kv;
 mod merge;
 mod raw;
+mod strength;
 
 use std::path::Path;
 use std::str::FromStr;
@@ -23,6 +24,7 @@ pub use daily::RecoveryRow;
 pub use kv::IngestLogEntry;
 pub use merge::{new_activity, MergeReport, MergeSettings, PAD};
 pub use raw::RawActivityRow;
+pub use strength::{ImportCounts, NewStrengthSet};
 
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
