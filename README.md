@@ -151,7 +151,8 @@ just dev
 `just dev` runs the app with a hot-reloading UI against your normal data folder; `just dev-sandbox` uses a
 throwaway one (`BASELINE_DATA_DIR`). `npm run dev` in
 `ui/` shows the UI in a browser with synthetic demo data. `just check` is the full gate (format, clippy, tests,
-svelte-check, vitest). [CLAUDE.md](CLAUDE.md) has the architecture and every command;
+svelte-check, vitest). Run it locally before pushing: CI only runs `just ci`, a small Linux gate (formatting,
+baseline-core clippy and tests, the core-purity rule and the fixture scrubber's test). [CLAUDE.md](CLAUDE.md) has the architecture and every command;
 [docs/architecture.md](docs/architecture.md) the runtime.
 
 ## Release, signing and notarization

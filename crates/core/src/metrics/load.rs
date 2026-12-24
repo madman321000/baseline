@@ -87,7 +87,7 @@ pub fn pmc(
 pub const MIN_CTL_FOR_ACWR: f64 = 1.0;
 
 pub fn acwr(atl: f64, ctl: f64) -> Option<f64> {
-    (ctl >= MIN_CTL_FOR_ACWR).then(|| atl / ctl)
+    (ctl >= MIN_CTL_FOR_ACWR).then_some(atl / ctl)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
