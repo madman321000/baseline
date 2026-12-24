@@ -179,13 +179,29 @@ export function proteinOption(points: FuelPoint[]): EChartsOption {
 }
 
 /** Weigh-ins (dots) and the smoothed trend (line). */
-export function weightOption(points: FuelPoint[], u: Units): EChartsOption {
+export function weightOption(
+  points: FuelPoint[],
+  u: Units,
+  goalKg: number | null = null,
+): EChartsOption {
   const unit = u === "imperial" ? "lb" : "kg";
   const conv = (v: number | null) => (v == null ? null : r1(weightValue(v, u)));
+  const goal = goalKg == null ? null : r1(weightValue(goalKg, u));
+  const yAxis =
+    goal == null
+      ? { ...yAxisBase, type: "value" as const, name: unit, scale: true }
+      : {
+          ...yAxisBase,
+          type: "value" as const,
+          name: unit,
+          scale: true,
+          min: (v: { min: number }) => Math.min(v.min, goal),
+          max: (v: { max: number }) => Math.max(v.max, goal),
+        };
   return {
     ...base(),
     xAxis: { ...xAxisBase, type: "category", data: points.map((p) => shortDay(p.date)) },
-    yAxis: { ...yAxisBase, type: "value", name: unit, scale: true },
+    yAxis,
     series: [
       {
         name: "Weigh-in",
@@ -202,6 +218,16 @@ export function weightOption(points: FuelPoint[], u: Units): EChartsOption {
         lineStyle: { width: 2, color: series[0] },
         itemStyle: { color: series[0] },
         data: points.map((p) => conv(p.weight_trend_kg)),
+        markLine:
+          goal == null
+            ? undefined
+            : {
+                silent: true,
+                symbol: "none",
+                label: { formatter: "Goal" },
+                lineStyle: { type: "dashed", color: series[3] },
+                data: [{ yAxis: goal }],
+              },
       },
     ],
   };

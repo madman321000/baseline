@@ -120,4 +120,18 @@ describe("fuel options", () => {
     const o = weightOption([fp(null, 80), fp(null, null)], "imperial") as any;
     expect(o.series[0].data).toEqual([176.4, null]);
   });
+
+  it("draws the goal as a line in display units", () => {
+    const o = weightOption([fp(null, 80)], "imperial", 75) as any;
+    expect(o.series[1].markLine.data[0].yAxis).toBe(165.3);
+    expect((weightOption([fp(null, 80)], "metric") as any).series[1].markLine).toBeUndefined();
+  });
+
+  it("widens the y axis to include a goal outside the data", () => {
+    const o = weightOption([fp(null, 80)], "metric", 75) as any;
+    expect(o.yAxis.min({ min: 78, max: 82 })).toBe(75);
+    expect(o.yAxis.max({ min: 78, max: 82 })).toBe(82);
+    expect(o.yAxis.max({ min: 60, max: 70 })).toBe(75);
+    expect((weightOption([fp(null, 80)], "metric") as any).yAxis.min).toBeUndefined();
+  });
 });
