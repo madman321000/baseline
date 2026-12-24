@@ -10,7 +10,11 @@ timezone: string, units: Units,
 /**
  * Overrides for TRIMP; `None` = derived (see docs/metrics.md, HR settings defaults).
  */
-hr_max: number | null, hr_rest: number | null, sex: TrimpSex, protein_g_per_kg: number, 
+hr_max: number | null, hr_rest: number | null, sex: TrimpSex, protein_g_per_kg: number,
+/**
+ * Target body weight in kg (stored in SI whatever the display units).
+ */
+weight_goal_kg: number | null,
 /**
  * How far back the first Strava/WHOOP sync goes.
  */

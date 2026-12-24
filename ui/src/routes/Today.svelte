@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { errText, todayView } from "../lib/api";
+  import { errText, todayView, weightGoal } from "../lib/api";
+  import type { WeightGoal } from "../lib/bindings/WeightGoal";
   import type { AcwrBand } from "../lib/bindings/AcwrBand";
   import type { Arrow } from "../lib/bindings/Arrow";
   import type { Today } from "../lib/bindings/Today";
@@ -38,6 +39,25 @@
         if (my === seq) error = errText(e);
       });
   });
+
+  let goal = $state<WeightGoal | null>(null);
+  let goalSeq = 0;
+  $effect(() => {
+    void tick;
+    const requested = date;
+    const my = ++goalSeq;
+    weightGoal(requested ?? undefined)
+      .then((g) => {
+        if (my === goalSeq) goal = g;
+      })
+      .catch(() => {
+        if (my === goalSeq) goal = null;
+      });
+  });
+
+  const weightUnit = (u: Units) => (u === "imperial" ? "lb" : "kg");
+  const weightChange = (kg: number | null, u: Units) =>
+    kg == null ? f.num(null) : f.signed(f.weightValue(kg, u), 1, weightUnit(u));
 
   const arrows: Record<Arrow, string> = {
     strong_up: "↑↑",
@@ -179,6 +199,40 @@
         </div>
       </div>
     </div>
+
+    {#if goal}
+      <h3>Weight goal · {f.weight(goal.goal_kg, units)}</h3>
+      <div class="grid tiles">
+        <div class="card tile">
+          <h3>Current weight</h3>
+          <div class="value">{f.weight(goal.current_kg, units)}</div>
+          <div class="sub">
+            {goal.remaining_kg == null
+              ? "no weigh-ins yet"
+              : `${f.weight(Math.abs(goal.remaining_kg), units)} ${goal.remaining_kg <= 0 ? "to lose" : "to gain"}`}
+          </div>
+        </div>
+        <div class="card tile">
+          <h3>Moving averages</h3>
+          <div class="value">{f.weight(goal.avg_7d_kg, units)}</div>
+          <div class="sub">7-day · 30-day {f.weight(goal.avg_30d_kg, units)}</div>
+        </div>
+        <div class="card tile">
+          <h3>Progress</h3>
+          <div class="value">{weightChange(goal.change_7d_kg, units)}</div>
+          <div class="sub">this week · month {weightChange(goal.change_30d_kg, units)}</div>
+        </div>
+        <div class="card tile">
+          <h3>Estimated goal date</h3>
+          <div class="value">{goal.eta ? f.day(goal.eta) : f.num(null)}</div>
+          <div class="sub">
+            {goal.eta
+              ? `at ${weightChange(goal.weekly_rate_kg, units)} per week`
+              : "not on track at the current trend"}
+          </div>
+        </div>
+      </div>
+    {/if}
 
     <h3>Activities</h3>
     <div class="card">

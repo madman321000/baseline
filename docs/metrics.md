@@ -125,6 +125,21 @@ trend_t = trend_{t−1} + 0.1 · (weight_t − trend_{t−1})
 The "7-day weight trend" is `weight_change_7d` = `trend_today − trend_{today−7}`.
 Weigh-ins that are not finite and > 0 are ignored.
 
+## Weight goal — `metrics/weight_goal.rs`
+
+Shown only when the `weight_goal_kg` setting is set (stored in kg whatever the display units).
+
+```
+current        = latest valid weigh-in in the last 30 days
+avg_7d, avg_30d = mean of valid weigh-ins in the last 7 / 30 days (today included)
+change_7d/30d  = trend_today − trend_{today−7 / today−30}
+remaining      = goal − trend_today
+weekly_rate    = change_30d × 7 / 30
+eta            = today + remaining / weekly_rate × 7 days
+```
+
+There is no `eta` when the trend moves away from the goal, when `|weekly_rate|` is below `MIN_WEEKLY_RATE_KG` (0.02 kg/week), or when the estimate is more than `MAX_ETA_DAYS` (5 years) away. If the trend already equals the goal, `eta` is today.
+
 ## Weekly running — `metrics/running.rs`
 
 ISO weeks, starting Monday. **Runs only** (`SportFamily::Run`: Run, TrailRun, VirtualRun, treadmill…).

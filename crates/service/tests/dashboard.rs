@@ -184,6 +184,32 @@ async fn load_running_recovery_series() {
 }
 
 #[tokio::test]
+async fn weight_goal_progress_needs_a_goal_and_uses_weigh_ins() {
+    let s = store().await;
+    let day = d("2026-12-01");
+    assert_eq!(
+        dashboard::weight_goal_progress(&s, &settings(), day)
+            .await
+            .unwrap(),
+        None
+    );
+    let with_goal = Settings {
+        weight_goal_kg: Some(75.0),
+        ..settings()
+    };
+    let g = dashboard::weight_goal_progress(&s, &with_goal, day)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(g.goal_kg, 75.0);
+    assert_eq!(g.current_kg, Some(80.0));
+    assert_eq!(g.avg_7d_kg, Some(80.0));
+    assert_eq!(g.avg_30d_kg, Some(80.0));
+    assert_eq!(g.remaining_kg, Some(-5.0));
+    assert_eq!(g.eta, None);
+}
+
+#[tokio::test]
 async fn empty_store_is_all_none() {
     let s = Store::open_in_memory().await.unwrap();
     let td = dashboard::today(&s, &Settings::default(), d("2026-12-01"))
