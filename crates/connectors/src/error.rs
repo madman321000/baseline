@@ -26,6 +26,8 @@ pub enum ConnectorError {
     /// Paging did not end (a repeating `nextToken` cycle, or more pages than any real window has).
     #[error("{0}: pagination did not end")]
     Pagination(&'static str),
+    #[error("unreadable export: {0}")]
+    Format(String),
     #[error("bad URL: {0}")]
     Url(#[from] url::ParseError),
 }

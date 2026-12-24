@@ -5,6 +5,7 @@
 pub mod error;
 pub mod hae;
 pub mod oauth;
+pub mod repcount;
 pub mod strava;
 pub mod whoop;
 

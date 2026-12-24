@@ -1,0 +1,142 @@
+---
+source: crates/connectors/tests/repcount_parse.rs
+expression: parsed()
+---
+{
+  "sets": [
+    {
+      "line": 2,
+      "hash": "4b1f31706eb3e318",
+      "workout_start": "2024-03-04T12:00:00Z",
+      "workout_end": "2024-03-04T13:00:00Z",
+      "exercise": "Bench Press",
+      "weight_kg": 20.41165665,
+      "reps": 10,
+      "notes": "",
+      "duration_s": null,
+      "category": "Chest",
+      "routine": "Push A",
+      "bodyweight_kg": 81.873422785,
+      "set_type": "warmup"
+    },
+    {
+      "line": 3,
+      "hash": "74315bea57647c7e",
+      "workout_start": "2024-03-04T12:00:00Z",
+      "workout_end": "2024-03-04T13:00:00Z",
+      "exercise": "Bench Press",
+      "weight_kg": 60.100989025000004,
+      "reps": 5,
+      "notes": "felt \"heavy\", slow",
+      "duration_s": null,
+      "category": "Chest",
+      "routine": "Push A",
+      "bodyweight_kg": 81.873422785,
+      "set_type": "normal"
+    },
+    {
+      "line": 4,
+      "hash": "893ad3818ca7ae4a",
+      "workout_start": "2024-03-04T12:00:00Z",
+      "workout_end": "2024-03-04T13:00:00Z",
+      "exercise": "Bench Press",
+      "weight_kg": 45.359237,
+      "reps": 8,
+      "notes": "",
+      "duration_s": null,
+      "category": "Chest",
+      "routine": "Push A",
+      "bodyweight_kg": 81.873422785,
+      "set_type": "dropset"
+    },
+    {
+      "line": 5,
+      "hash": "1dba6307479ac5de",
+      "workout_start": "2024-03-04T12:00:00Z",
+      "workout_end": "2024-03-04T13:00:00Z",
+      "exercise": "Assisted Dips",
+      "weight_kg": -18.143694800000002,
+      "reps": 8,
+      "notes": "",
+      "duration_s": null,
+      "category": "Triceps",
+      "routine": "Push A",
+      "bodyweight_kg": 81.873422785,
+      "set_type": "normal"
+    },
+    {
+      "line": 6,
+      "hash": "f6853b909f7ae0a0",
+      "workout_start": "2024-03-04T12:00:00Z",
+      "workout_end": "2024-03-04T13:00:00Z",
+      "exercise": "Plank",
+      "weight_kg": null,
+      "reps": null,
+      "notes": "",
+      "duration_s": 60,
+      "category": "Core",
+      "routine": "Push A",
+      "bodyweight_kg": 81.873422785,
+      "set_type": "normal"
+    },
+    {
+      "line": 7,
+      "hash": "d397a7cd7e071a3e",
+      "workout_start": "2024-03-04T12:00:00Z",
+      "workout_end": "2024-03-04T13:00:00Z",
+      "exercise": "Push Up",
+      "weight_kg": null,
+      "reps": null,
+      "notes": "",
+      "duration_s": null,
+      "category": null,
+      "routine": "Push A",
+      "bodyweight_kg": 81.873422785,
+      "set_type": "normal"
+    },
+    {
+      "line": 8,
+      "hash": "66ee2de07de00509",
+      "workout_start": "2024-03-06T23:00:00Z",
+      "workout_end": "2024-03-07T00:00:00Z",
+      "exercise": "Squat",
+      "weight_kg": 83.91458845000001,
+      "reps": 5,
+      "notes": "",
+      "duration_s": null,
+      "category": "Legs",
+      "routine": "Legs",
+      "bodyweight_kg": null,
+      "set_type": "normal"
+    },
+    {
+      "line": 9,
+      "hash": "47f366d772f0bae8",
+      "workout_start": "2024-03-06T23:00:00Z",
+      "workout_end": "2024-03-07T00:00:00Z",
+      "exercise": "Squat",
+      "weight_kg": 83.91458845000001,
+      "reps": 5,
+      "notes": "",
+      "duration_s": null,
+      "category": "Legs",
+      "routine": "Legs",
+      "bodyweight_kg": null,
+      "set_type": "normal"
+    }
+  ],
+  "issues": [
+    {
+      "line": 10,
+      "message": "unknown set type \"superset\""
+    },
+    {
+      "line": 11,
+      "message": "Workout End is not a 'YYYY-MM-DD HH:MM' time: \"oops\""
+    },
+    {
+      "line": 12,
+      "message": "expected 13 columns, found 3"
+    }
+  ]
+}
