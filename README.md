@@ -92,8 +92,8 @@ each daily metric: [docs/dedup.md](docs/dedup.md).
 - **Database**: `~/Library/Application Support/dev.baseline.desktop/baseline.sqlite` (SQLite). **Settings** shows
   the exact path.
 - **Logs**: `~/Library/Logs/Baseline/` (no tokens or health values are logged).
-- **Secrets**: Keychain, service `dev.baseline.desktop` (accounts `strava.tokens`, `strava.client_secret`,
-  `whoop.tokens`, `whoop.client_secret`, `hae.token`).
+- **Secrets**: one Keychain item, service `dev.baseline.desktop`, account `secrets`, holding every token and
+  client secret as JSON, so macOS asks for access once. Items from older versions are moved into it on first use.
 - **Export**: quit Baseline and copy `baseline.sqlite`; open it with any SQLite tool (`sqlite3`, DB Browser). Raw
   records are kept as received (`raw_activity`, `metric_point`, …), merged ones in `activity`.
 - **Reset**: quit Baseline, then
@@ -102,10 +102,10 @@ each daily metric: [docs/dedup.md](docs/dedup.md).
   rm -rf ~/Library/Application\ Support/dev.baseline.desktop
   ```
 
-  and, to remove the secrets too, for each account above:
+  and, to remove the secrets too, delete the Keychain item:
 
   ```bash
-  security delete-generic-password -s dev.baseline.desktop -a strava.tokens
+  security delete-generic-password -s dev.baseline.desktop -a secrets
   ```
 
   **Disconnect** on the Connections screen removes a provider's tokens but keeps its data.
