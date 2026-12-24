@@ -73,8 +73,9 @@ The iPhone and the Mac must be on the same network, and the Mac awake with Basel
 endpoint listens on the network, and it refuses requests without the token; **new token** rotates it (update HAE).
 
 ## Using it
-- **Today**: WHOOP recovery, HRV and resting HR against your 7-day baseline, sleep, fitness/fatigue/form, the
-  acute:chronic band, energy in/out, protein against target, weight trend, and today's activities.
+- **Day**: WHOOP recovery, HRV and resting HR against your 7-day baseline, sleep, fitness/fatigue/form, the
+  acute:chronic band, energy in/out, protein against target, weight trend, and the day's activities. Step back
+  to earlier days, or return to today.
 - **Training load**: daily TRIMP with fitness (42-day) and fatigue (7-day), form, WHOOP strain beside it, and the
   week × weekday pattern (3D, with a 2D heatmap a click away).
 - **Running**: weekly distance, time in HR zones (runs or all training), a weekly table (pace per zone, best km),

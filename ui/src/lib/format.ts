@@ -81,6 +81,19 @@ export function day(iso: string): string {
   });
 }
 
+/** "2026-12-03" plus `n` calendar days. */
+export function shiftDay(iso: string, n: number): string {
+  const dt = utcDate(iso);
+  dt.setUTCDate(dt.getUTCDate() + n);
+  return dt.toISOString().slice(0, 10);
+}
+
+/** The day `by` days from `from`, or null (follow today) once it reaches `today`. */
+export function stepDay(from: string, by: number, today: string): string | null {
+  const next = shiftDay(from, by);
+  return today !== "" && next >= today ? null : next;
+}
+
 /** Short axis label: "3 Dec". */
 export function shortDay(iso: string): string {
   return utcDate(iso).toLocaleDateString("en-GB", {

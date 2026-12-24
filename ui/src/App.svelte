@@ -13,7 +13,7 @@
   import TrainingLoad from "./routes/TrainingLoad.svelte";
 
   const screens = [
-    ["today", "Today"],
+    ["day", "Day"],
     ["load", "Training load"],
     ["running", "Running"],
     ["recovery", "Recovery"],
@@ -24,8 +24,8 @@
   ] as const;
   type Screen = (typeof screens)[number][0];
 
-  const initial = (location.hash.slice(1) as Screen) || "today";
-  let screen: Screen = $state(screens.some(([k]) => k === initial) ? initial : "today");
+  const initial = (location.hash.slice(1) as Screen) || "day";
+  let screen: Screen = $state(screens.some(([k]) => k === initial) ? initial : "day");
   let units: Units = $state("metric");
   /** Bumped when the backend reports new data; screens refetch on change. */
   let tick = $state(0);
@@ -84,7 +84,7 @@
     {#if !inTauri()}<div class="demo">Demo data (not running in the app)</div>{/if}
   </nav>
   <main>
-    {#if screen === "today"}
+    {#if screen === "day"}
       <Today {units} {tick} />
     {:else if screen === "load"}
       <TrainingLoad {tick} />

@@ -293,12 +293,12 @@ const hae: HaeInfo = {
   source_apps: ["Apple Watch", "iPhone", "MacroFactor"],
 };
 
-function today(): Today {
+function today(args: Record<string, unknown>): Today {
   const d = days[days.length - 1]!;
   const r = recoveryDays[recoveryDays.length - 1]!;
   const p = points[points.length - 1]!;
   return {
-    date: TODAY,
+    date: typeof args.date === "string" ? args.date : TODAY,
     recovery_score: 68,
     hrv: {
       compare: { value: r.hrv_ms ?? 60, mean7: 57.2, mean30: 58.9, z7: 1.2, z30: 0.6 },
@@ -357,7 +357,7 @@ export async function mock<T>(cmd: string, args: Record<string, unknown> = {}): 
     app_info: () => info,
     get_settings: () => settings,
     save_settings: () => Object.assign(settings, args.settings),
-    today_view: today,
+    today_view: () => today(args),
     training_load: () => trainingLoad(n),
     running: () => running(n),
     recovery: () => recoveryDays.slice(-n),
