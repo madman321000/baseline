@@ -125,7 +125,7 @@ pub fn percent_change(
     let window = Duration::days(days);
     let recent = best_between(series, now - window, now)?;
     let previous = best_between(series, now - window - window, now - window)?;
-    (previous > 0.0).then(|| (recent - previous) / previous * 100.0)
+    (previous > 0.0).then_some((recent - previous) / previous * 100.0)
 }
 
 pub fn relative_strength(e1rm_kg: f64, bodyweight_kg: Option<f64>) -> Option<f64> {
