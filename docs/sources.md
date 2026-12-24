@@ -201,3 +201,20 @@ Source: help.healthyapps.dev/en/health-auto-export/export-format (+ /health-metr
   without samples keeps earlier samples (HR detail never downgrades). `activeEnergyBurned` is expended energy (kJ).
 - Each successful ingest emits `ServerEvent::HaeIngested { window }` so the app recomputes merges only for that
   UTC window.
+
+## RepCount — CSV export
+
+One row per set; every export holds the full history, so imports must be idempotent. UTF-8, header row, quoted text fields.
+
+- Columns: `Workout Start, Workout End, Exercise, Weight, Reps, Notes, Kcal, Distance, Duration, Category, Name, Bodyweight, Set type`.
+- Times are local `YYYY-MM-DD HH:MM`; `Workout Start` identifies a workout. Parsed with the Mac's time zone and stored as UTC.
+- `Weight` is in lb (may be decimal), blank for bodyweight or timed exercises, negative for machine assistance. Converted to kg.
+- `Reps` may be blank. `Duration` is seconds, only for timed exercises. `Kcal` and `Distance` are always empty and ignored.
+- `Category` is the muscle group (may be blank), `Name` the routine. `Bodyweight` is lb on that workout, often blank (kg or `None`).
+- `Set type` is `normal`, `warmup` or `dropset`.
+
+### Baseline's RepCount parser (as implemented)
+
+- `connectors::repcount::parse_csv` returns typed sets plus `issues`; unknown set types and malformed rows (bad time or number, wrong column count) are reported with their line number and do not stop the file. A wrong header is an error.
+- Each set has a stable hash (FNV-1a over all columns plus its position among identical rows in the same workout).
+- Tests use a made-up CSV inside `crates/connectors/tests/repcount_parse.rs`; never commit a real export.
