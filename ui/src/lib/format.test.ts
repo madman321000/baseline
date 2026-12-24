@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
   clock,
   day,
+  dayWithYear,
   distance,
+  parseWeightGoal,
   duration,
   pace,
   shiftDay,
@@ -63,5 +65,21 @@ describe("format", () => {
     expect(stepDay("2026-12-23", -1, "2026-12-23")).toBe("2026-12-22");
     expect(stepDay("2026-12-20", -1, "2026-12-23")).toBe("2026-12-19");
     expect(stepDay("2026-12-20", -1, "")).toBe("2026-12-19");
+  });
+});
+
+describe("goal helpers", () => {
+  it("parses a goal in display units to kg", () => {
+    expect(parseWeightGoal(" ", "metric")).toBeNull();
+    expect(parseWeightGoal("75", "metric")).toBe(75);
+    expect(parseWeightGoal("165", "imperial")).toBeCloseTo(74.84, 1);
+    expect(() => parseWeightGoal("abc", "metric")).toThrow();
+    expect(() => parseWeightGoal("19", "metric")).toThrow();
+    expect(() => parseWeightGoal("501", "metric")).toThrow();
+  });
+
+  it("shows the year only when it differs", () => {
+    expect(dayWithYear("2027-12-20", "2026-12-24")).toContain("2027");
+    expect(dayWithYear("2026-12-28", "2026-12-24")).not.toContain("2026");
   });
 });

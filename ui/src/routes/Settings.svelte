@@ -2,7 +2,7 @@
   import { appInfo, errText, getSettings, saveSettings } from "../lib/api";
   import type { AppInfo } from "../lib/bindings/AppInfo";
   import type { Settings } from "../lib/bindings/Settings";
-  import { convertWeightInput, weightValue, weightToKg } from "../lib/format";
+  import { convertWeightInput, parseWeightGoal, weightValue } from "../lib/format";
   import Loading from "../components/Loading.svelte";
 
   let { onsaved }: { onsaved: (s: Settings) => void } = $props();
@@ -56,16 +56,9 @@
     try {
       const max = opt(hrMax, "Max HR", 100, 240);
       const rest = opt(hrRest, "Resting HR", 25, 120);
-      const goalInDisplayUnits = opt(
-        weightGoalInput,
-        "Weight goal",
-        Math.ceil(weightValue(20, goalUnits)),
-        Math.floor(weightValue(500, goalUnits)),
-      );
-      const bad = [max, rest, goalInDisplayUnits].find((x) => typeof x === "string");
+      const bad = [max, rest].find((x) => typeof x === "string");
       if (typeof bad === "string") throw bad;
-      const goalKg =
-        goalInDisplayUnits == null ? null : weightToKg(goalInDisplayUnits as number, goalUnits);
+      const goalKg = parseWeightGoal(weightGoalInput, goalUnits);
       if (!Number.isFinite(s.protein_g_per_kg)) throw "Protein target must be a number.";
       const next = await saveSettings({
         ...s,

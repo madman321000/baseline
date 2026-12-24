@@ -11,6 +11,7 @@
   import SettingsPage from "./routes/Settings.svelte";
   import Today from "./routes/Today.svelte";
   import TrainingLoad from "./routes/TrainingLoad.svelte";
+  import Weight from "./routes/Weight.svelte";
 
   const screens = [
     ["day", "Day"],
@@ -18,6 +19,7 @@
     ["running", "Running"],
     ["recovery", "Recovery"],
     ["fuel", "Fuel"],
+    ["weight", "Weight"],
     ["activities", "Activities"],
     ["connections", "Connections"],
     ["settings", "Settings"],
@@ -94,6 +96,8 @@
       <Recovery {tick} />
     {:else if screen === "fuel"}
       <Fuel {units} {tick} />
+    {:else if screen === "weight"}
+      <Weight {units} {tick} {onsaved} />
     {:else if screen === "activities"}
       <Activities {units} {tick} />
     {:else if screen === "connections"}

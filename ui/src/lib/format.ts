@@ -61,6 +61,19 @@ export function convertWeightInput(text: string, from: Units, to: Units): string
   return weightValue(weightToKg(v, from), to).toFixed(1);
 }
 
+const MIN_GOAL_KG = 20;
+const MAX_GOAL_KG = 500;
+
+export function parseWeightGoal(text: string, u: Units): number | null {
+  if (text.trim() === "") return null;
+  const value = Number(text);
+  const lo = Math.ceil(weightValue(MIN_GOAL_KG, u));
+  const hi = Math.floor(weightValue(MAX_GOAL_KG, u));
+  if (!Number.isFinite(value) || value < lo || value > hi)
+    throw `Weight goal must be a number from ${lo} to ${hi}, or empty.`;
+  return weightToKg(value, u);
+}
+
 export function num(v: number | null | undefined, digits = 0, unit = ""): string {
   if (v == null || !isFinite(v)) return dash;
   return `${v.toFixed(digits)}${unit ? ` ${unit}` : ""}`;
@@ -76,6 +89,11 @@ export function signed(v: number | null | undefined, digits = 0, unit = ""): str
 function utcDate(iso: string): Date {
   const [y = 1970, m = 1, d = 1] = iso.split("-").map(Number);
   return new Date(Date.UTC(y, m - 1, d));
+}
+
+export function dayWithYear(iso: string, today: string): string {
+  const sameYear = iso.slice(0, 4) === today.slice(0, 4);
+  return sameYear ? day(iso) : `${day(iso)} ${iso.slice(0, 4)}`;
 }
 
 /** "2026-12-03" → "Thu 3 Dec". Dates are local calendar dates from the backend: no time zone math. */
