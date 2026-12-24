@@ -3,9 +3,30 @@
   import type { AppInfo } from "../lib/bindings/AppInfo";
   import type { Settings } from "../lib/bindings/Settings";
   import { convertWeightInput, parseWeightGoal, weightValue } from "../lib/format";
+  import {
+    APPEARANCES,
+    COLOR_SCHEMES,
+    loadAppearance,
+    loadScheme,
+    setAppearance,
+    saveScheme,
+    type Appearance,
+    type ColorScheme,
+  } from "../lib/appearance";
   import Loading from "../components/Loading.svelte";
 
   let { onsaved }: { onsaved: (s: Settings) => void } = $props();
+
+  let appearance = $state<Appearance>(loadAppearance());
+  let scheme = $state<ColorScheme>(loadScheme());
+
+  function appearanceChanged() {
+    setAppearance(appearance);
+  }
+
+  function schemeChanged() {
+    saveScheme(scheme);
+  }
 
   let s = $state<Settings | null>(null);
   let info = $state<AppInfo | null>(null);
@@ -79,6 +100,23 @@
 
 <section class="page">
   <div class="page-head"><h1>Settings</h1></div>
+  <div class="card">
+    <h2>Appearance</h2>
+    <div class="grid fields">
+      <label class="field">
+        Appearance
+        <select bind:value={appearance} onchange={appearanceChanged}>
+          {#each APPEARANCES as a (a)}<option value={a}>{a}</option>{/each}
+        </select>
+      </label>
+      <label class="field">
+        Color scheme
+        <select bind:value={scheme} onchange={schemeChanged}>
+          {#each COLOR_SCHEMES as c (c)}<option value={c}>{c}</option>{/each}
+        </select>
+      </label>
+    </div>
+  </div>
   {#if !s}
     <Loading {error} />
   {:else}
