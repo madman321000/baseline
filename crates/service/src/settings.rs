@@ -20,6 +20,26 @@ pub enum Units {
     Imperial,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case")]
+pub enum StrengthUnit {
+    Kg,
+    #[default]
+    Lb,
+}
+
+pub const LB_PER_KG: f64 = 2.204_622_621_85;
+
+impl StrengthUnit {
+    pub fn from_kg(self, kg: f64) -> f64 {
+        match self {
+            StrengthUnit::Kg => kg,
+            StrengthUnit::Lb => kg * LB_PER_KG,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 #[serde(default)]
@@ -27,6 +47,8 @@ pub struct Settings {
     /// IANA time zone used for "day" bucketing, e.g. `Europe/London`.
     pub timezone: String,
     pub units: Units,
+    /// Unit for lift loads and volume; values are kg internally.
+    pub strength_unit: StrengthUnit,
     /// Overrides for TRIMP; `None` = derived (see docs/metrics.md, HR settings defaults).
     pub hr_max: Option<f64>,
     pub hr_rest: Option<f64>,
@@ -60,6 +82,7 @@ impl Default for Settings {
         Settings {
             timezone: "UTC".into(),
             units: Units::Metric,
+            strength_unit: StrengthUnit::Lb,
             hr_max: None,
             hr_rest: None,
             sex: TrimpSex::Male,
@@ -297,6 +320,15 @@ mod tests {
             ..Settings::default()
         };
         assert!(duplicate.validate().is_err());
+    }
+
+    #[test]
+    fn strength_unit_defaults_to_lb_and_converts_from_kg() {
+        assert_eq!(Settings::default().strength_unit, StrengthUnit::Lb);
+        assert_eq!(StrengthUnit::Kg.from_kg(100.0), 100.0);
+        assert!((StrengthUnit::Lb.from_kg(100.0) - 220.462_262_185).abs() < 1e-9);
+        let s: Settings = serde_json::from_str(r#"{"strength_unit":"kg"}"#).unwrap();
+        assert_eq!(s.strength_unit, StrengthUnit::Kg);
     }
 
     #[test]

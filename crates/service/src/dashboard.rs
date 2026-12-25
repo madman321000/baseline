@@ -7,16 +7,20 @@ use baseline_core::dedup::pick_daily;
 use baseline_core::metrics::fuel::{fuel_day, weight_change_7d, weight_trend, FuelDay};
 use baseline_core::metrics::readiness::{compare_to_baseline, trend_arrow, Arrow, BaselineCompare};
 use baseline_core::metrics::running::{weekly_running, RunInput, WeeklyRunning};
+use baseline_core::metrics::strength::{
+    all_time_pr, best_per_workout, percent_change, relative_strength, series as lift_series,
+    total_volume_kg, SetKind, StrengthSet, LONG_WINDOW_DAYS, SHORT_WINDOW_DAYS,
+};
 use baseline_core::metrics::trimp::{default_hr, HrParams};
 use baseline_core::metrics::weekly_zones::{weekly_zones, WeeklyZones};
 use baseline_core::metrics::weight_goal::{weight_goal, WeightGoal, MONTH_DAYS};
 use baseline_core::metrics::{acwr_band, daily_load, pmc, AcwrBand, LoadPoint};
 use baseline_core::model::{metric, Activity, Source, SportFamily};
-use baseline_store::{ActivityRow, Store};
+use baseline_store::{ActivityRow, NewStrengthSet, Store};
 use chrono::{DateTime, Datelike, Duration, NaiveDate, TimeZone, Utc};
 use serde::Serialize;
 
-use crate::settings::Settings;
+use crate::settings::{Settings, StrengthUnit};
 use crate::Result;
 
 /// Days of history before the shown range used to warm up ATL/CTL and the weight trend.
@@ -593,4 +597,595 @@ pub async fn unlinked_records(
     }
     out.sort_by_key(|r| std::cmp::Reverse(r.start_utc));
     Ok(out)
+}
+
+const BODYWEIGHT_WINDOW_DAYS: i64 = 14;
+const OTHER_MUSCLE: &str = "Other";
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct LiftStrength {
+    pub exercise: String,
+    pub e1rm: Vec<DayValue>,
+    pub pr: Option<f64>,
+    pub change_28d_pct: Option<f64>,
+    pub change_84d_pct: Option<f64>,
+}
+
+/// Best e1RM divided by bodyweight per workout; workouts without a bodyweight are left out.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct RelativeStrength {
+    pub exercise: String,
+    pub points: Vec<DayValue>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct MuscleVolume {
+    #[cfg_attr(feature = "ts", ts(type = "string"))]
+    pub week_start: NaiveDate,
+    pub muscle: String,
+    pub sets: u32,
+    pub load_reps: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct Strength {
+    pub unit: StrengthUnit,
+    pub lifts: Vec<LiftStrength>,
+    pub relative: Vec<RelativeStrength>,
+    pub weekly_volume: Vec<MuscleVolume>,
+}
+
+struct Workout {
+    date: NaiveDate,
+    own_bodyweight: Option<f64>,
+    sets: Vec<(StrengthSet, String)>,
+    unloaded_sets: Vec<String>,
+}
+
+fn positive(v: Option<f64>) -> Option<f64> {
+    v.filter(|v| v.is_finite() && *v > 0.0)
+}
+
+fn set_kind(name: &str) -> Option<SetKind> {
+    match name {
+        "normal" => Some(SetKind::Normal),
+        "warmup" => Some(SetKind::Warmup),
+        "dropset" => Some(SetKind::Dropset),
+        _ => None,
+    }
+}
+
+fn local_date(s: &Settings, at: DateTime<Utc>) -> NaiveDate {
+    s.tz().from_utc_datetime(&at.naive_utc()).date_naive()
+}
+
+fn workouts(rows: Vec<NewStrengthSet>, s: &Settings, to: NaiveDate) -> Vec<Workout> {
+    let catalog = s.lift_catalog();
+    let mut by_start: BTreeMap<DateTime<Utc>, Workout> = BTreeMap::new();
+    for row in rows {
+        let date = local_date(s, row.workout_start);
+        if date > to {
+            continue;
+        }
+        let workout = by_start
+            .entry(row.workout_start)
+            .or_insert_with(|| Workout {
+                date,
+                own_bodyweight: None,
+                sets: Vec::new(),
+                unloaded_sets: Vec::new(),
+            });
+        workout.own_bodyweight = workout.own_bodyweight.or(positive(row.bodyweight_kg));
+        let muscle = row
+            .category
+            .as_deref()
+            .map(str::trim)
+            .filter(|c| !c.is_empty())
+            .unwrap_or(OTHER_MUSCLE)
+            .to_string();
+        let reps = row
+            .reps
+            .and_then(|r| u32::try_from(r).ok())
+            .filter(|r| *r > 0);
+        let Some(kind) = set_kind(&row.set_type) else {
+            continue;
+        };
+        let (Some(load_kg), Some(reps)) = (row.load_kg.filter(|l| l.is_finite()), reps) else {
+            let timed = row.duration_s.is_some_and(|d| d > 0);
+            if kind != SetKind::Warmup && (reps.is_some() || timed) {
+                workout.unloaded_sets.push(muscle);
+            }
+            continue;
+        };
+        workout.sets.push((
+            StrengthSet {
+                exercise: catalog.canonical(&row.exercise),
+                load_kg,
+                reps,
+                kind,
+                workout_start: row.workout_start,
+            },
+            muscle,
+        ));
+    }
+    by_start.into_values().collect()
+}
+
+fn nearest_within_window(by_day: &BTreeMap<NaiveDate, f64>, d: NaiveDate) -> Option<f64> {
+    let lo = d - Duration::days(BODYWEIGHT_WINDOW_DAYS);
+    let hi = d + Duration::days(BODYWEIGHT_WINDOW_DAYS);
+    by_day
+        .range(lo..=hi)
+        .min_by_key(|(day, _)| ((**day - d).num_days().abs(), **day))
+        .map(|(_, v)| *v)
+}
+
+fn bodyweight_for(
+    w: &Workout,
+    repcount: &BTreeMap<NaiveDate, f64>,
+    apple: &BTreeMap<NaiveDate, f64>,
+) -> Option<f64> {
+    w.own_bodyweight
+        .or_else(|| nearest_within_window(repcount, w.date))
+        .or_else(|| nearest_within_window(apple, w.date))
+}
+
+async fn apple_body_mass(
+    store: &Store,
+    from: NaiveDate,
+    to: NaiveDate,
+) -> Result<BTreeMap<NaiveDate, f64>> {
+    let rows: Vec<_> = store
+        .daily_metrics(metric::WEIGHT_KG, from, to)
+        .await?
+        .into_iter()
+        .filter(|r| r.source == Source::AppleHealth)
+        .collect();
+    Ok(pick_daily(&rows)
+        .into_iter()
+        .filter_map(|r| positive(Some(r.value)).map(|v| (r.date_local, v)))
+        .collect())
+}
+
+fn lift_order(s: &Settings) -> Vec<String> {
+    let catalog = s.lift_catalog();
+    let mut seen = std::collections::HashSet::new();
+    s.main_lifts
+        .iter()
+        .chain(&s.tracked_lifts)
+        .map(|l| catalog.canonical(l))
+        .filter(|l| seen.insert(l.clone()))
+        .collect()
+}
+
+/// e1RM, PRs, relative strength and weekly muscle volume up to `to`; volume covers the last
+/// `weeks` ISO weeks. Computed in kg and converted to the strength unit at the end.
+pub async fn strength(store: &Store, s: &Settings, to: NaiveDate, weeks: i64) -> Result<Strength> {
+    let workouts = workouts(store.strength_sets().await?, s, to);
+    let (first, last) = (
+        workouts.first().map_or(to, |w| w.date),
+        workouts.last().map_or(to, |w| w.date),
+    );
+    let apple = apple_body_mass(
+        store,
+        first - Duration::days(BODYWEIGHT_WINDOW_DAYS),
+        last + Duration::days(BODYWEIGHT_WINDOW_DAYS),
+    )
+    .await?;
+    let mut repcount = BTreeMap::new();
+    for w in &workouts {
+        if let Some(b) = w.own_bodyweight {
+            repcount.entry(w.date).or_insert(b);
+        }
+    }
+
+    let catalog = s.lift_catalog();
+    let mut bests = Vec::new();
+    let mut relative: BTreeMap<String, Vec<DayValue>> = BTreeMap::new();
+    let mut volume: BTreeMap<(NaiveDate, String), (u32, f64)> = BTreeMap::new();
+    let first_week = baseline_core::metrics::stats::iso_week_start(to)
+        - Duration::weeks(weeks.clamp(1, 260) - 1);
+    for w in &workouts {
+        let bodyweight = bodyweight_for(w, &repcount, &apple);
+        let sets: Vec<StrengthSet> = w.sets.iter().map(|(set, _)| set.clone()).collect();
+        for best in best_per_workout(&sets, bodyweight) {
+            if !catalog.is_tracked(&best.exercise) {
+                continue;
+            }
+            if catalog.is_main(&best.exercise) {
+                if let Some(v) = relative_strength(best.e1rm_kg, bodyweight) {
+                    relative
+                        .entry(best.exercise.clone())
+                        .or_default()
+                        .push(DayValue {
+                            date: w.date,
+                            value: v,
+                        });
+                }
+            }
+            bests.push(best);
+        }
+        let week = baseline_core::metrics::stats::iso_week_start(w.date);
+        if week < first_week {
+            continue;
+        }
+        let mut by_muscle: BTreeMap<&str, Vec<StrengthSet>> = BTreeMap::new();
+        for (set, muscle) in &w.sets {
+            if set.kind != SetKind::Warmup {
+                by_muscle.entry(muscle).or_default().push(set.clone());
+            }
+        }
+        for muscle in &w.unloaded_sets {
+            volume.entry((week, muscle.clone())).or_default().0 += 1;
+        }
+        for (muscle, sets) in by_muscle {
+            let slot = volume.entry((week, muscle.to_string())).or_default();
+            slot.0 += u32::try_from(sets.len()).unwrap_or(u32::MAX);
+            slot.1 += total_volume_kg(&sets, bodyweight);
+        }
+    }
+
+    let now = day_start(s, to + Duration::days(1));
+    let unit = s.strength_unit;
+    let order = lift_order(s);
+    let lifts = order
+        .iter()
+        .filter_map(|exercise| {
+            let points = lift_series(&bests, exercise);
+            if points.is_empty() {
+                return None;
+            }
+            Some(LiftStrength {
+                exercise: exercise.clone(),
+                e1rm: points
+                    .iter()
+                    .map(|(at, v)| DayValue {
+                        date: local_date(s, *at),
+                        value: unit.from_kg(*v),
+                    })
+                    .collect(),
+                pr: all_time_pr(&points).map(|v| unit.from_kg(v)),
+                change_28d_pct: percent_change(&points, now, SHORT_WINDOW_DAYS),
+                change_84d_pct: percent_change(&points, now, LONG_WINDOW_DAYS),
+            })
+        })
+        .collect();
+    let relative = order
+        .into_iter()
+        .filter_map(|exercise| {
+            let points = relative.remove(&exercise)?;
+            Some(RelativeStrength { exercise, points })
+        })
+        .collect();
+    let weekly_volume = volume
+        .into_iter()
+        .map(|((week_start, muscle), (sets, kg_reps))| MuscleVolume {
+            week_start,
+            muscle,
+            sets,
+            load_reps: unit.from_kg(kg_reps),
+        })
+        .collect();
+    Ok(Strength {
+        unit,
+        lifts,
+        relative,
+        weekly_volume,
+    })
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod strength_tests {
+    use baseline_core::model::DailyMetric;
+    use chrono::NaiveDate;
+
+    use super::*;
+
+    fn d(s: &str) -> NaiveDate {
+        s.parse().unwrap()
+    }
+
+    fn row(
+        date: &str,
+        exercise: &str,
+        load: f64,
+        reps: i64,
+        kind: &str,
+        category: &str,
+        bodyweight: Option<f64>,
+    ) -> NewStrengthSet {
+        let start: DateTime<Utc> = format!("{date}T07:00:00Z").parse().unwrap();
+        NewStrengthSet {
+            row_hash: format!("{date}{exercise}{load}{reps}{kind}"),
+            workout_start: start,
+            workout_end: start + Duration::hours(1),
+            exercise: exercise.into(),
+            load_kg: Some(load),
+            reps: Some(reps),
+            duration_s: None,
+            set_type: kind.into(),
+            category: Some(category.into()),
+            routine_name: None,
+            bodyweight_kg: bodyweight,
+            notes: String::new(),
+        }
+    }
+
+    fn kg() -> Settings {
+        Settings {
+            strength_unit: StrengthUnit::Kg,
+            ..Settings::default()
+        }
+    }
+
+    async fn store_with(sets: &[NewStrengthSet]) -> Store {
+        let store = Store::open_in_memory().await.unwrap();
+        store
+            .import_strength_sets("repcount", "a.csv", 1, sets, 0)
+            .await
+            .unwrap();
+        store
+    }
+
+    async fn add_body_mass(store: &Store, date: &str, kg: f64) {
+        store
+            .upsert_daily_metric(&DailyMetric {
+                date_local: d(date),
+                source: Source::AppleHealth,
+                metric: metric::WEIGHT_KG.into(),
+                value: kg,
+                unit: "kg".into(),
+                source_app: String::new(),
+            })
+            .await
+            .unwrap();
+    }
+
+    fn history() -> Vec<NewStrengthSet> {
+        vec![
+            row(
+                "2026-09-01",
+                "Bench Press",
+                100.0,
+                1,
+                "normal",
+                "Chest",
+                Some(80.0),
+            ),
+            row(
+                "2026-10-20",
+                "Bench Press",
+                120.0,
+                1,
+                "normal",
+                "Chest",
+                Some(80.0),
+            ),
+            row(
+                "2026-11-20",
+                "Bench Press",
+                100.0,
+                3,
+                "normal",
+                "Chest",
+                None,
+            ),
+            row(
+                "2026-11-27",
+                "Bench Press",
+                130.0,
+                1,
+                "normal",
+                "Chest",
+                Some(82.0),
+            ),
+            row(
+                "2026-11-27",
+                "Bench Press",
+                100.0,
+                5,
+                "normal",
+                "Chest",
+                Some(82.0),
+            ),
+            row(
+                "2026-11-27",
+                "Bench Press",
+                60.0,
+                10,
+                "warmup",
+                "Chest",
+                Some(82.0),
+            ),
+            row(
+                "2026-11-27",
+                "Pulldowns",
+                50.0,
+                10,
+                "normal",
+                "Back",
+                Some(82.0),
+            ),
+            row(
+                "2026-11-27",
+                "Farmer Walk",
+                40.0,
+                10,
+                "normal",
+                "Back",
+                Some(82.0),
+            ),
+        ]
+    }
+
+    #[tokio::test]
+    async fn e1rm_series_pr_and_percent_changes() {
+        let store = store_with(&history()).await;
+        let out = strength(&store, &kg(), d("2026-12-04"), 8).await.unwrap();
+        let bench = &out.lifts[0];
+        assert_eq!(bench.exercise, "Bench Press");
+        let values: Vec<_> = bench.e1rm.iter().map(|p| (p.date, p.value)).collect();
+        assert_eq!(values[0], (d("2026-09-01"), 100.0));
+        assert_eq!(values[1], (d("2026-10-20"), 120.0));
+        assert!((values[2].1 - 110.0).abs() < 1e-9);
+        assert_eq!(values[3], (d("2026-11-27"), 130.0));
+        assert_eq!(bench.pr, Some(130.0));
+        assert!((bench.change_28d_pct.unwrap() - 100.0 * 10.0 / 120.0).abs() < 1e-9);
+        assert!((bench.change_84d_pct.unwrap() - 30.0).abs() < 1e-9);
+    }
+
+    #[tokio::test]
+    async fn merged_names_make_one_lift_and_untracked_lifts_are_dropped() {
+        let store = store_with(&history()).await;
+        let out = strength(&store, &kg(), d("2026-12-04"), 8).await.unwrap();
+        let names: Vec<_> = out.lifts.iter().map(|l| l.exercise.as_str()).collect();
+        assert_eq!(names, ["Bench Press", "Lat pulldown"]);
+        let pulldown = &out.lifts[1];
+        assert!((pulldown.pr.unwrap() - 200.0 / 3.0).abs() < 1e-9);
+    }
+
+    #[tokio::test]
+    async fn relative_strength_uses_own_then_nearest_repcount_bodyweight() {
+        let store = store_with(&history()).await;
+        let out = strength(&store, &kg(), d("2026-12-04"), 8).await.unwrap();
+        assert_eq!(out.relative.len(), 1);
+        let points: Vec<_> = out.relative[0].points.iter().map(|p| p.value).collect();
+        assert_eq!(points.len(), 4);
+        assert!((points[0] - 100.0 / 80.0).abs() < 1e-9);
+        assert!((points[1] - 120.0 / 80.0).abs() < 1e-9);
+        assert!((points[2] - 110.0 / 82.0).abs() < 1e-9);
+    }
+
+    #[tokio::test]
+    async fn apple_health_body_mass_is_the_fallback_within_14_days() {
+        let store = store_with(&[row(
+            "2026-12-01",
+            "Deadlift",
+            100.0,
+            1,
+            "normal",
+            "Back",
+            None,
+        )])
+        .await;
+        add_body_mass(&store, "2026-11-20", 90.0).await;
+        add_body_mass(&store, "2026-12-10", 95.0).await;
+        let out = strength(&store, &kg(), d("2026-12-04"), 8).await.unwrap();
+        assert!((out.relative[0].points[0].value - 100.0 / 95.0).abs() < 1e-9);
+    }
+
+    #[tokio::test]
+    async fn repcount_bodyweight_beats_apple_health() {
+        let mut sets = vec![row(
+            "2026-12-01",
+            "Deadlift",
+            100.0,
+            1,
+            "normal",
+            "Back",
+            None,
+        )];
+        sets.push(row(
+            "2026-12-02",
+            "Squat",
+            50.0,
+            1,
+            "normal",
+            "Legs",
+            Some(80.0),
+        ));
+        let store = store_with(&sets).await;
+        add_body_mass(&store, "2026-12-01", 90.0).await;
+        let out = strength(&store, &kg(), d("2026-12-04"), 8).await.unwrap();
+        assert!((out.relative[0].points[0].value - 100.0 / 80.0).abs() < 1e-9);
+    }
+
+    #[tokio::test]
+    async fn no_bodyweight_within_14_days_leaves_relative_strength_out() {
+        let store = store_with(&[row(
+            "2026-12-01",
+            "Deadlift",
+            100.0,
+            1,
+            "normal",
+            "Back",
+            None,
+        )])
+        .await;
+        add_body_mass(&store, "2026-11-10", 90.0).await;
+        let out = strength(&store, &kg(), d("2026-12-04"), 8).await.unwrap();
+        assert!(out.relative.is_empty());
+        assert_eq!(out.lifts[0].pr, Some(100.0));
+    }
+
+    #[tokio::test]
+    async fn weekly_volume_by_muscle_skips_warmups() {
+        let store = store_with(&history()).await;
+        let out = strength(&store, &kg(), d("2026-12-04"), 3).await.unwrap();
+        let got: Vec<_> = out
+            .weekly_volume
+            .iter()
+            .map(|v| (v.week_start, v.muscle.as_str(), v.sets, v.load_reps))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                (d("2026-11-16"), "Chest", 1, 300.0),
+                (d("2026-11-23"), "Back", 2, 900.0),
+                (d("2026-11-23"), "Chest", 2, 630.0),
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn timed_and_unweighted_sets_count_as_sets_without_adding_load() {
+        let mut plank = row("2026-11-24", "Plank", 0.0, 1, "normal", "Core", None);
+        plank.load_kg = None;
+        plank.reps = None;
+        plank.duration_s = Some(60);
+        let mut plank2 = plank.clone();
+        plank2.row_hash = "plank2".into();
+        let mut pullup = row("2026-11-24", "Pull Up", 0.0, 8, "normal", "Core", None);
+        pullup.load_kg = None;
+        let mut empty = plank.clone();
+        empty.row_hash = "empty".into();
+        empty.duration_s = None;
+        let mut warm = plank.clone();
+        warm.row_hash = "warm".into();
+        warm.set_type = "warmup".into();
+        let store = store_with(&[plank, plank2, pullup, empty, warm]).await;
+        let out = strength(&store, &kg(), d("2026-12-04"), 3).await.unwrap();
+        let got: Vec<_> = out
+            .weekly_volume
+            .iter()
+            .map(|v| (v.week_start, v.muscle.as_str(), v.sets, v.load_reps))
+            .collect();
+        assert_eq!(got, [(d("2026-11-23"), "Core", 3, 0.0)]);
+    }
+
+    #[tokio::test]
+    async fn values_convert_to_the_strength_unit_at_the_edge() {
+        let store = store_with(&[row(
+            "2026-12-01",
+            "Bench Press",
+            100.0,
+            1,
+            "normal",
+            "Chest",
+            Some(80.0),
+        )])
+        .await;
+        let out = strength(&store, &Settings::default(), d("2026-12-04"), 4)
+            .await
+            .unwrap();
+        assert_eq!(out.unit, StrengthUnit::Lb);
+        assert!((out.lifts[0].pr.unwrap() - 220.462_262_185).abs() < 1e-6);
+        assert!((out.weekly_volume[0].load_reps - 220.462_262_185).abs() < 1e-6);
+        assert!((out.relative[0].points[0].value - 1.25).abs() < 1e-9);
+    }
 }

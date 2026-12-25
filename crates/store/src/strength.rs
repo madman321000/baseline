@@ -2,7 +2,9 @@
 
 use chrono::{DateTime, Utc};
 
-use crate::{now, ts, Result, Store};
+use sqlx::Row;
+
+use crate::{now, parse_ts, ts, Result, Store};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct NewStrengthSet {
@@ -94,6 +96,36 @@ impl Store {
         .await?;
         tx.commit().await?;
         Ok(counts)
+    }
+
+    pub async fn strength_sets(&self) -> Result<Vec<NewStrengthSet>> {
+        let rows = sqlx::query(
+            "SELECT row_hash, workout_start, workout_end, exercise, load_kg, reps, duration_s,
+                    set_type, category, routine_name, bodyweight_kg, notes
+             FROM raw_strength_set ORDER BY workout_start, id",
+        )
+        .fetch_all(self.pool())
+        .await?;
+        rows.iter()
+            .map(|r| {
+                let start: String = r.try_get("workout_start")?;
+                let end: String = r.try_get("workout_end")?;
+                Ok(NewStrengthSet {
+                    row_hash: r.try_get("row_hash")?,
+                    workout_start: parse_ts("raw_strength_set.workout_start", &start)?,
+                    workout_end: parse_ts("raw_strength_set.workout_end", &end)?,
+                    exercise: r.try_get("exercise")?,
+                    load_kg: r.try_get("load_kg")?,
+                    reps: r.try_get("reps")?,
+                    duration_s: r.try_get("duration_s")?,
+                    set_type: r.try_get("set_type")?,
+                    category: r.try_get("category")?,
+                    routine_name: r.try_get("routine_name")?,
+                    bodyweight_kg: r.try_get("bodyweight_kg")?,
+                    notes: r.try_get("notes")?,
+                })
+            })
+            .collect()
     }
 }
 
@@ -228,6 +260,18 @@ mod tests {
                 "a.csv: 1 new, 0 existing, 2 bad".into()
             )
         );
+    }
+
+    #[tokio::test]
+    async fn reads_back_stored_sets_in_workout_order() {
+        let s = Store::open_in_memory().await.unwrap();
+        let mut later = set("h2");
+        later.workout_start = t("2026-12-03T07:00:00Z");
+        later.load_kg = None;
+        s.import_strength_sets("repcount", "a.csv", 10, &[later.clone(), set("h1")], 0)
+            .await
+            .unwrap();
+        assert_eq!(s.strength_sets().await.unwrap(), [set("h1"), later]);
     }
 
     #[tokio::test]
