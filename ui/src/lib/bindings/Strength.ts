@@ -4,4 +4,8 @@ import type { MuscleVolume } from "./MuscleVolume";
 import type { RelativeStrength } from "./RelativeStrength";
 import type { StrengthUnit } from "./StrengthUnit";
 
-export type Strength = { unit: StrengthUnit, lifts: Array<LiftStrength>, relative: Array<RelativeStrength>, weekly_volume: Array<MuscleVolume>, };
+export type Strength = { unit: StrengthUnit, lifts: Array<LiftStrength>, relative: Array<RelativeStrength>, weekly_volume: Array<MuscleVolume>,
+/**
+ * Every ISO week the volume window covers, oldest first, ending at the week of `to`.
+ */
+volume_weeks: Array<string>, };

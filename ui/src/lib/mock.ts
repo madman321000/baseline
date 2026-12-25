@@ -11,6 +11,7 @@ import type { RawSummary } from "./bindings/RawSummary";
 import type { RecoveryDay } from "./bindings/RecoveryDay";
 import type { Running } from "./bindings/Running";
 import type { Settings } from "./bindings/Settings";
+import type { Strength } from "./bindings/Strength";
 import type { Today } from "./bindings/Today";
 import type { TrainingLoad } from "./bindings/TrainingLoad";
 import type { WeeklyRunning } from "./bindings/WeeklyRunning";
@@ -183,6 +184,59 @@ function running(weeks: number): Running {
         pace_s_per_km: (d.run!.moving_s ?? 0) / ((d.run!.distance_m ?? 1) / 1000),
         avg_hr: d.run!.avg_hr,
       })),
+  };
+}
+
+const STRENGTH_WEEKS = 26;
+const LIFT_START_LB: Record<string, number> = {
+  "Bench Press": 185,
+  "Hack squat": 225,
+  Deadlift: 275,
+  "Lat pulldown": 130,
+  Squat: 245,
+};
+const MUSCLES = ["Chest", "Back", "Legs", "Shoulders", "Arms"];
+const BODYWEIGHT_LB = 172;
+
+function strength(weeks: number): Strength {
+  const names = [...settings.main_lifts, ...settings.tracked_lifts];
+  const lifts = names.map((exercise, k) => {
+    const e1rm = Array.from({ length: STRENGTH_WEEKS }, (_, i) => ({
+      date: iso(-7 * (STRENGTH_WEEKS - 1 - i)),
+      value: Math.round((LIFT_START_LB[exercise] ?? 150) * (1 + 0.008 * i) + ((i * 3 + k) % 4) * 3),
+    }));
+    const last = e1rm[e1rm.length - 1]!.value;
+    const change = (back: number) => (last / e1rm[e1rm.length - 1 - back]!.value - 1) * 100;
+    return {
+      exercise,
+      is_main: settings.main_lifts.includes(exercise),
+      e1rm,
+      pr: Math.max(...e1rm.map((p) => p.value)),
+      change_28d_pct: change(4),
+      change_84d_pct: change(12),
+    };
+  });
+  return {
+    unit: settings.strength_unit,
+    lifts,
+    relative: lifts
+      .filter((l) => l.is_main)
+      .map((l) => ({
+        exercise: l.exercise,
+        points: l.e1rm.map((p) => ({ date: p.date, value: p.value / BODYWEIGHT_LB })),
+      })),
+    volume_weeks: Array.from({ length: weeks }, (_, w) => weekStart(iso(-7 * (weeks - 1 - w)))),
+    weekly_volume: Array.from({ length: weeks }, (_, w) =>
+      MUSCLES.map((muscle, m) => {
+        const sets = 6 + ((w * 3 + m * 5) % 8);
+        return {
+          week_start: weekStart(iso(-7 * (weeks - 1 - w))),
+          muscle,
+          sets,
+          load_reps: sets * 800,
+        };
+      }),
+    ).flat(),
   };
 }
 
@@ -366,6 +420,7 @@ export async function mock<T>(cmd: string, args: Record<string, unknown> = {}): 
     today_view: () => today(args),
     training_load: () => trainingLoad(n),
     running: () => running(n),
+    strength: () => strength(n),
     recovery: () => recoveryDays.slice(-n),
     fuel: () => fuelPoints.slice(-n),
     weight_goal: () => ({
