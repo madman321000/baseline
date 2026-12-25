@@ -231,6 +231,7 @@ function activityItems(n: number): ActivityItem[] {
 const settings: Settings = {
   timezone: "Europe/London",
   units: "metric",
+  strength_unit: "lb",
   hr_max: null,
   hr_rest: null,
   sex: "male",
