@@ -606,6 +606,7 @@ const OTHER_MUSCLE: &str = "Other";
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub struct LiftStrength {
     pub exercise: String,
+    pub is_main: bool,
     pub e1rm: Vec<DayValue>,
     pub pr: Option<f64>,
     pub change_28d_pct: Option<f64>,
@@ -637,6 +638,9 @@ pub struct Strength {
     pub lifts: Vec<LiftStrength>,
     pub relative: Vec<RelativeStrength>,
     pub weekly_volume: Vec<MuscleVolume>,
+    /// Every ISO week the volume window covers, oldest first, ending at the week of `to`.
+    #[cfg_attr(feature = "ts", ts(type = "Array<string>"))]
+    pub volume_weeks: Vec<NaiveDate>,
 }
 
 struct Workout {
@@ -841,6 +845,7 @@ pub async fn strength(store: &Store, s: &Settings, to: NaiveDate, weeks: i64) ->
             }
             Some(LiftStrength {
                 exercise: exercise.clone(),
+                is_main: catalog.is_main(exercise),
                 e1rm: points
                     .iter()
                     .map(|(at, v)| DayValue {
@@ -870,11 +875,15 @@ pub async fn strength(store: &Store, s: &Settings, to: NaiveDate, weeks: i64) ->
             load_reps: unit.from_kg(kg_reps),
         })
         .collect();
+    let volume_weeks = (0..weeks.clamp(1, 260))
+        .map(|i| first_week + Duration::weeks(i))
+        .collect();
     Ok(Strength {
         unit,
         lifts,
         relative,
         weekly_volume,
+        volume_weeks,
     })
 }
 
@@ -1140,6 +1149,49 @@ mod strength_tests {
                 (d("2026-11-23"), "Chest", 2, 630.0),
             ]
         );
+    }
+
+    #[tokio::test]
+    async fn volume_weeks_end_at_the_current_week_even_after_a_layoff() {
+        let store = store_with(&history()).await;
+        let out = strength(&store, &kg(), d("2026-12-24"), 3).await.unwrap();
+        assert_eq!(
+            out.volume_weeks,
+            [d("2026-12-07"), d("2026-12-14"), d("2026-12-21")]
+        );
+        assert!(out.weekly_volume.is_empty());
+    }
+
+    #[tokio::test]
+    async fn flags_main_lifts_apart_from_tracked_only_lifts() {
+        let store = store_with(&[
+            row(
+                "2026-12-01",
+                "Bench Press",
+                100.0,
+                1,
+                "normal",
+                "Chest",
+                None,
+            ),
+            row(
+                "2026-12-01",
+                "Lat pulldown",
+                50.0,
+                1,
+                "normal",
+                "Back",
+                None,
+            ),
+        ])
+        .await;
+        let out = strength(&store, &kg(), d("2026-12-04"), 4).await.unwrap();
+        let flags: Vec<_> = out
+            .lifts
+            .iter()
+            .map(|l| (l.exercise.as_str(), l.is_main))
+            .collect();
+        assert_eq!(flags, [("Bench Press", true), ("Lat pulldown", false)]);
     }
 
     #[tokio::test]

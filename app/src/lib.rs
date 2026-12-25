@@ -220,6 +220,7 @@ pub fn run() {
             commands::today_view,
             commands::training_load,
             commands::running,
+            commands::strength,
             commands::recovery,
             commands::fuel,
             commands::weight_goal,

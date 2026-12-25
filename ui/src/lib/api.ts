@@ -14,6 +14,7 @@ import type { RepCountStatus } from "./bindings/RepCountStatus";
 import type { RecoveryDay } from "./bindings/RecoveryDay";
 import type { Running } from "./bindings/Running";
 import type { Settings } from "./bindings/Settings";
+import type { Strength } from "./bindings/Strength";
 import type { Today } from "./bindings/Today";
 import type { TrainingLoad } from "./bindings/TrainingLoad";
 import type { WeightGoal } from "./bindings/WeightGoal";
@@ -37,6 +38,7 @@ export const saveSettings = (settings: Settings) => call<Settings>("save_setting
 export const todayView = (date?: string) => call<Today>("today_view", { date: date ?? null });
 export const trainingLoad = (days: number) => call<TrainingLoad>("training_load", { days });
 export const running = (weeks: number) => call<Running>("running", { weeks });
+export const strength = (weeks: number) => call<Strength>("strength", { weeks });
 export const recovery = (days: number) => call<RecoveryDay[]>("recovery", { days });
 export const fuel = (days: number) => call<FuelPoint[]>("fuel", { days });
 export const weightGoal = (date?: string) =>

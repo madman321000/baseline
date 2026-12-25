@@ -9,6 +9,7 @@
   import Recovery from "./routes/Recovery.svelte";
   import Running from "./routes/Running.svelte";
   import SettingsPage from "./routes/Settings.svelte";
+  import Strength from "./routes/Strength.svelte";
   import Today from "./routes/Today.svelte";
   import TrainingLoad from "./routes/TrainingLoad.svelte";
   import Weight from "./routes/Weight.svelte";
@@ -17,6 +18,7 @@
     ["day", "Day"],
     ["load", "Training load"],
     ["running", "Running"],
+    ["strength", "Strength"],
     ["recovery", "Recovery"],
     ["fuel", "Fuel"],
     ["weight", "Weight"],
@@ -92,6 +94,8 @@
       <TrainingLoad {tick} />
     {:else if screen === "running"}
       <Running {units} {tick} />
+    {:else if screen === "strength"}
+      <Strength {tick} />
     {:else if screen === "recovery"}
       <Recovery {tick} />
     {:else if screen === "fuel"}

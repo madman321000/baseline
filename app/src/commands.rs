@@ -4,7 +4,7 @@ use std::time::Duration as StdDuration;
 
 use baseline_core::metrics::weight_goal::WeightGoal;
 use baseline_service::dashboard::{
-    self, ActivityItem, FuelPoint, RawSummary, RecoveryDay, Running, Today, TrainingLoad,
+    self, ActivityItem, FuelPoint, RawSummary, RecoveryDay, Running, Strength, Today, TrainingLoad,
 };
 use baseline_service::repcount::{RepCountCounts, RepCountStatus};
 use baseline_service::scheduler::Command;
@@ -121,6 +121,13 @@ pub async fn training_load(st: State<'_, AppState>, days: i64) -> Res<TrainingLo
 #[tauri::command]
 pub async fn running(st: State<'_, AppState>, weeks: i64) -> Res<Running> {
     dashboard::running(&st.rt.store, &st.rt.settings(), today(&st), weeks)
+        .await
+        .map_err(err)
+}
+
+#[tauri::command]
+pub async fn strength(st: State<'_, AppState>, weeks: i64) -> Res<Strength> {
+    dashboard::strength(&st.rt.store, &st.rt.settings(), today(&st), weeks)
         .await
         .map_err(err)
 }
